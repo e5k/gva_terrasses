@@ -116,7 +116,7 @@ export async function create(container, opts) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   Object.assign(sun.shadow.camera, { left: -650, right: 650, top: 650, bottom: -650, near: 10, far: 6000 });
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = LITE ? 1.5 : 0.6;   // lite: big flat walls, push acne off them
   scene.add(sun, sun.target);
 
   // sky gradient retinted with the sun height: abyss night, amber dusk, steel-blue day
@@ -251,7 +251,7 @@ export async function create(container, opts) {
     const tm = new THREE.InstancedMesh(crown, new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[2]), gradientMap: ramp, flatShading: true }), n);
     const o = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
-      const [x, z, g0, h, r] = TR.slice(i * 5, i * 5 + 5), ch = Math.max(2, h * 0.6);
+      const [x, z, g0, h, r] = TR.slice(i * 5, i * 5 + 5), ch = Math.max(2, Math.min(h * 0.6, r * 2.4));
       o.position.set(x, g0 + h - ch / 2, z); o.scale.set(r, ch / 2, r); o.rotation.y = i; o.updateMatrix();
       tm.setMatrixAt(i, o.matrix);
     }
@@ -262,7 +262,25 @@ export async function create(container, opts) {
   const tGroup = new THREE.Group(); scene.add(tGroup);
   const fMat = { sun: new THREE.MeshBasicMaterial({ color: C.amber }), shade: new THREE.MeshBasicMaterial({ color: C.steel }),
     off: new THREE.MeshBasicMaterial({ color: C.slate, transparent: true, opacity: 0.75 }) };
-  const sMat = Object.fromEntries(Object.entries(PIN).map(([k, c]) => [k, new THREE.SpriteMaterial({ map: dotTex(c), sizeAttenuation: false, depthTest: false })]));
+  // dots draw on top (no depth test); a dot whose centre sits behind a roof or tree (low views) fades as a whole:
+  // the vertex shader reads the scene depth once at the dot's centre and compares it with the dot's own depth
+  const occU = { tDep: { value: null }, occNF: { value: new THREE.Vector2(camera.near, camera.far) } };
+  function occlusion(m) {
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, occU);
+      sh.vertexShader = "uniform sampler2D tDep; uniform vec2 occNF; varying float vOcc;\n" +
+        sh.vertexShader.replace("#include <logdepthbuf_vertex>", `#include <logdepthbuf_vertex>
+          vec4 cc = projectionMatrix * modelViewMatrix[3];
+          vec2 cuv = cc.xy / cc.w * 0.5 + 0.5;
+          float d = texture2D(tDep, cuv).x;
+          float scene = occNF.x * occNF.y / (occNF.y - d * (occNF.y - occNF.x));
+          vOcc = smoothstep(3.0, 10.0, -modelViewMatrix[3].z - scene);`);
+      sh.fragmentShader = "varying float vOcc;\n" +
+        sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n diffuseColor.a *= 1.0 - 0.8 * vOcc;");
+    };
+    return m;
+  }
+  const sMat = Object.fromEntries(Object.entries(PIN).map(([k, c]) => [k, occlusion(new THREE.SpriteMaterial({ map: dotTex(c), sizeAttenuation: false, depthTest: false }))]));
   const T = T3.map((t, i) => {
     const shapes = t.r.map(fl => new THREE.Shape(Array.from({ length: fl.length / 2 }, (_, k) => new THREE.Vector2(fl[2 * k], -fl[2 * k + 1]))));
     const foot = new THREE.Mesh(new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2), fMat.off);
@@ -273,6 +291,29 @@ export async function create(container, opts) {
     tGroup.add(foot, dot);
     return { foot, dot, y, state: "off" };
   });
+  // every dot floats on a thin stalk above its terrace (like the DÉPART pin, lower), coloured by its state
+  const stalkPos = new Float32Array(T.length * 6), stalkCol = new Float32Array(T.length * 6);
+  const stalkGeo = new THREE.BufferGeometry();
+  stalkGeo.setAttribute("position", new THREE.BufferAttribute(stalkPos, 3));
+  stalkGeo.setAttribute("color", new THREE.BufferAttribute(stalkCol, 3));
+  const stalks = new THREE.LineSegments(stalkGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false }));
+  stalks.frustumCulled = false; stalks.renderOrder = 9; scene.add(stalks);
+  const STALK_COL = Object.fromEntries(Object.entries(PIN).map(([k, c]) => [k, new THREE.Color(c)]));
+  let stalkH = -1;
+  function placeStalks(h, force) {
+    if (!force && Math.abs(h - stalkH) < 0.5) return;
+    stalkH = h;
+    T.forEach((x, i) => {
+      const p = x.dot.position; p.y = x.y + h;
+      stalkPos.set([p.x, x.y + 0.3, p.z, p.x, p.y, p.z], i * 6);
+    });
+    stalkGeo.attributes.position.needsUpdate = true;
+  }
+  function colourStalk(i) {
+    const c = STALK_COL[T[i].state];
+    stalkCol.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6); stalkGeo.attributes.color.needsUpdate = true;
+  }
+  T.forEach((_, i) => colourStalk(i));
   const selTex = spriteTex((g, w) => {
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.42, 0, 7); g.lineWidth = w * 0.08; g.strokeStyle = "#b84e25"; g.stroke();
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.27, 0, 7); g.fillStyle = "#b84e25"; g.fill();
@@ -399,7 +440,7 @@ export async function create(container, opts) {
     for (let i = 0; i < T.length; i++) {
       const s = st.ok && !st.ok[i] ? "off" : st.pct[i * 1440 + m] >= st.thr ? "sun" : "shade";
       if (s === T[i].state) continue;
-      T[i].state = s; T[i].foot.material = fMat[s]; T[i].dot.material = sMat[s];
+      T[i].state = s; T[i].foot.material = fMat[s]; T[i].dot.material = sMat[s]; colourStalk(i);
     }
   }
 
@@ -465,6 +506,7 @@ export async function create(container, opts) {
   }
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   rt.depthTexture = new THREE.DepthTexture(1, 1);
+  occU.tDep.value = rt.depthTexture;
   const inkMat = new THREE.ShaderMaterial({
     uniforms: { tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new THREE.Vector2(1, 1) },
       near: { value: camera.near }, far: { value: camera.far }, inkCol: { value: new THREE.Color(C.abyss) },
@@ -516,6 +558,11 @@ export async function create(container, opts) {
       if (k >= 1) fly = null;
     }
     controls.update();
+    {   // lines thin out as the camera pulls back (1.5 px close up, ~0.5 px over the whole city)
+      const k = Math.max(0.3, Math.min(1, 700 / camera.position.distanceTo(controls.target))), pr = renderer.getPixelRatio();
+      edgeMat.linewidth = 1.5 * pr * k;
+      inkMat.uniforms.px.value = LITE ? Math.max(0.5, pr * 0.9 * k) : Math.max(1, pr * 0.9);
+    }
     if (now - last > 200) { updateLOD(); last = now; }
     pumpLOD();
     const t = controls.target, d = sun.userData.dir || new THREE.Vector3(0, 1, 0), dist = camera.position.distanceTo(t);
@@ -530,6 +577,7 @@ export async function create(container, opts) {
     // markers keep their screen size; stems scale with distance so tags float above the roofs
     const lift = Math.max(25, dist * 0.09);
     for (const x of T) { const s = x.state === "off" ? S_DOT * 0.7 : S_DOT; x.dot.scale.set(s, s, 1); }
+    placeStalks(Math.max(22, dist * 0.045));
     for (const b of [origin, me]) {
       if (!b.g.visible) continue;
       b.tag.position.y = lift; b.tag.scale.set(S_TAG[0], S_TAG[1], 1);
@@ -538,7 +586,7 @@ export async function create(container, opts) {
     if (st.sel >= 0) {
       const p = T[st.sel].dot.position;
       selSprite.visible = selStem.visible = true;
-      selSprite.position.set(p.x, T[st.sel].y + lift * 0.8, p.z); selSprite.scale.set(S_SEL, S_SEL, 1);
+      selSprite.position.set(p.x, Math.max(p.y, T[st.sel].y + lift * 0.8), p.z); selSprite.scale.set(S_SEL, S_SEL, 1);
       selStem.position.set(p.x, T[st.sel].y, p.z); selStem.scale.y = lift * 0.8;
     } else selSprite.visible = selStem.visible = false;
     render();
@@ -552,10 +600,10 @@ export async function create(container, opts) {
     const pr = renderer.getPixelRatio();
     rt.setSize(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
     inkMat.uniforms.res.value.set(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
-    edgeMat.resolution.set(Math.max(1, r.width * pr), Math.max(1, r.height * pr)); edgeMat.linewidth = 1.5 * pr;
-    inkMat.uniforms.px.value = Math.max(1, pr * 0.9);
+    edgeMat.resolution.set(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
   }
-  new ResizeObserver(resize).observe(container);
+  const ro = new ResizeObserver(resize); ro.observe(container);
+  const BASE = meta.base || 0;
 
   return {
     meta,
@@ -568,6 +616,14 @@ export async function create(container, opts) {
     setRoute,
     focus, screenOf,
     setDrag,
+    // camera in absolute heights, so it carries over between the drawn and LiDAR models (same x0/y0, other base)
+    getCam: () => ({ t: [controls.target.x, controls.target.y + BASE, controls.target.z], p: [camera.position.x, camera.position.y + BASE, camera.position.z] }),
+    setCam(c) { controls.target.set(c.t[0], c.t[1] - BASE, c.t[2]); camera.position.set(c.p[0], c.p[1] - BASE, c.p[2]); fly = null; controls.update(); },
+    dispose() {
+      active = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+      scene.traverse(o => { o.geometry?.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { x.map?.dispose(); x.dispose(); }); });
+      rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+    },
     setOrigin(lon, lat) { place(origin, lon, lat); },
     setMe(lon, lat) { place(me, lon, lat); },
     sunInfo: () => sunInfo,

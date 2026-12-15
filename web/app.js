@@ -414,7 +414,19 @@ function bind() {
   bind();
   initMap();
   const src = D.meta.sources;
-  $("credits").innerHTML = `Données : ${esc(src.terraces)} · MNS ${esc(src.dsm)} · ${esc(src.osm)}${src.transit ? " · " + esc(src.transit) : ""}${src.far ? " · relief " + esc(src.far) : ""}. Généré le ${esc(D.meta.created)}. Prototype : ombre des arbres selon la saison du vol LiDAR, parasols et stores non pris en compte.`;
+  const made = new Date(D.meta.created || Date.now()), year = made.getFullYear() + (made.getMonth() === 11 ? 1 : 0);   // timetable year starts mid-December
+  const L = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${esc(text)}</a>`;
+  const srcs = [
+    L("https://ckan.opendata.swiss/perma/VDG_TERRASSE_RESTO@ville-geneve", src.terraces),
+    "cadastre " + L("https://sitg.ge.ch", "SITG") + " (bâtiments, eau, ponts)",
+    "MNS " + L("https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster", src.dsm),
+    src.dtm ? "MNT " + L("https://www.swisstopo.admin.ch/en/height-model-swissalti3d", src.dtm) : "",
+    src.far ? "relief " + L("https://registry.opendata.aws/copernicus-dem/", src.far) : "",
+    L("https://www.openstreetmap.org/copyright", src.osm),
+    src.transit ? L(`https://data.opentransportdata.swiss/fr/dataset/timetable-${year}-gtfs2020`, src.transit) : "",
+    "météo " + L("https://open-meteo.com/", "Open-Meteo"),
+  ].filter(Boolean);
+  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : ombre des arbres selon la saison du vol LiDAR, parasols et stores non pris en compte.`;
   await onDate();
   bind3d();
   setView("3d");             // 3D is the default; the map stays up while the model loads
@@ -434,10 +446,21 @@ function showMe(lat, lon) {
 }
 
 // ------------------------------------------------------------------ 3D view
-const FULL3D = ["lidar", "full"].includes(new URLSearchParams(location.search).get("style"));
+let FULL3D = ["lidar", "full"].includes(new URLSearchParams(location.search).get("style"));
 async function setView(v) {
   if (v === VIEW) return;
-  if (v === "3d" && !V3) {
+  if (v === "3d" && !V3 && !(await load3d())) return;
+  VIEW = v;
+  $("viewtoggle").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  $("map").hidden = v === "3d"; $("scene3d").hidden = v !== "3d"; $("hud3d").hidden = v !== "3d";
+  closePopups();
+  if (v === "3d") { V3.start(); syncHud(); if (S.sel >= 0) select(S.sel); }
+  else { V3?.stop(); map.invalidateSize(); if (S.sel >= 0) select(S.sel); }
+}
+
+// builds the 3D view for the current model (drawn or LiDAR) and feeds it the app state; true on success
+async function load3d() {
+  {
     $("load3d").hidden = false; $("load3d").textContent = "Chargement du modèle 3D…";
     try {
       const mod = await import("./view3d.js");
@@ -463,15 +486,28 @@ async function setView(v) {
     } catch (e) {
       console.error(e);
       $("load3d").textContent = `Vue 3D indisponible : ${e.message}. Lancez « python build.py » (sans --no-3d).`;
-      return;
+      return false;
     }
   }
-  VIEW = v;
-  $("viewtoggle").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
-  $("map").hidden = v === "3d"; $("scene3d").hidden = v !== "3d"; $("hud3d").hidden = v !== "3d";
-  closePopups();
-  if (v === "3d") { V3.start(); syncHud(); if (S.sel >= 0) select(S.sel); }
-  else { V3?.stop(); map.invalidateSize(); if (S.sel >= 0) select(S.sel); }
+  return true;
+}
+
+// drawn <-> LiDAR without reloading the page: date, time, filters, origin, selection and camera all stay
+async function switchModel() {
+  const cam = V3?.getCam(), drag = $("drag3d").dataset.mode;
+  FULL3D = !FULL3D; modelLabel();
+  const u = new URL(location.href);
+  FULL3D ? u.searchParams.set("style", "lidar") : u.searchParams.delete("style");
+  history.replaceState(null, "", u);
+  const old = V3; V3 = window.__v3 = null; old?.dispose(); closePopups();
+  if (!(await load3d())) return;
+  if (cam) V3.setCam(cam);
+  if (drag === "rotate") V3.setDrag("rotate");
+  if (VIEW === "3d") { V3.start(); syncHud(); if (S.sel >= 0) select(S.sel, true); }   // true: don't fly the camera
+}
+function modelLabel() {
+  $("model3d").textContent = FULL3D ? "◇ Vue dessinée" : "▦ Relief LiDAR";
+  $("model3d").title = FULL3D ? "Revenir au modèle dessiné (≈ 4 Mo)" : "Charger le relief LiDAR détaillé (≈ 37 Mo)";
 }
 
 function place3dPopup() {
@@ -534,6 +570,23 @@ function bind3d() {
     S.dep = +$("t3d").value; $("time").value = E.fmtMin(S.dep); syncHud();
     clearTimeout(tm); tm = setTimeout(routeTimes, 250);   // re-route once the scrubbing pauses
   });
+  // touch screens: iOS range inputs only move when the tiny thumb is grabbed and fight with page scrolling,
+  // so the whole scrub strip follows the finger instead (the native input stays for mouse and keyboard)
+  if (matchMedia("(pointer: coarse)").matches) {
+    const sc = $("t3d").closest(".scrub"), inp = $("t3d");
+    sc.classList.add("touch");
+    let on = false, raf = 0, x = 0;
+    const apply = () => {
+      raf = 0;
+      const r = inp.getBoundingClientRect(), f = Math.min(1, Math.max(0, (x - r.left) / r.width));
+      const v = +inp.min + Math.round(f * (inp.max - inp.min) / 5) * 5;
+      if (v !== +inp.value) { inp.value = v; inp.dispatchEvent(new Event("input")); }
+    };
+    const move = e => { x = e.clientX; if (!raf) raf = requestAnimationFrame(apply); };
+    sc.addEventListener("pointerdown", e => { on = true; sc.setPointerCapture(e.pointerId); e.preventDefault(); move(e); });
+    sc.addEventListener("pointermove", e => { if (on) { e.preventDefault(); move(e); } });
+    for (const t of ["pointerup", "pointercancel"]) sc.addEventListener(t, () => { if (on) { on = false; routeTimes(); } });
+  }
   $("drag3d").addEventListener("click", () => {
     const rot = $("drag3d").dataset.mode !== "rotate";
     $("drag3d").dataset.mode = rot ? "rotate" : "pan";
@@ -541,13 +594,8 @@ function bind3d() {
     $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer)" : "Glisser = déplacer (clic droit = pivoter)";
     V3?.setDrag(rot ? "rotate" : "pan");
   });
-  $("model3d").textContent = FULL3D ? "◇ Vue dessinée" : "▦ Relief LiDAR";
-  $("model3d").title = FULL3D ? "Revenir au modèle léger (≈ 4 Mo)" : "Charger le relief LiDAR détaillé (≈ 37 Mo)";
-  $("model3d").addEventListener("click", () => {
-    const u = new URL(location.href);
-    FULL3D ? u.searchParams.delete("style") : u.searchParams.set("style", "lidar");
-    location.href = u.toString();
-  });
+  modelLabel();
+  $("model3d").addEventListener("click", switchModel);
   let playing = 0;
   $("play").addEventListener("click", () => {
     if (playing) { clearInterval(playing); playing = 0; $("play").textContent = "▶"; routeTimes(); return; }

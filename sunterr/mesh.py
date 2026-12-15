@@ -262,6 +262,10 @@ def export_lite(cfg, dsm, dtm, bpolys, cover=None, margin=250.0, res=4.0, out="3
                                                 fill=0, dtype="uint8") == 0)
     if water_p:
         veg &= rasterize([(p, 1) for p in water_p], out_shape=(H1, W1), transform=tr1, fill=0, dtype="uint8") == 0
+    # roofs the cadastre misses are smooth; crowns are rough (same smooth-patch rule as export())
+    rough = ndimage.maximum_filter(z1, 3) - ndimage.minimum_filter(z1, 3)
+    flat = ndimage.binary_opening(rough < 0.35, np.ones((5, 5), bool))
+    veg &= ~ndimage.binary_dilation(flat & (chm > 2.0), iterations=2) & (chm < 35.0)
     sm = ndimage.gaussian_filter(np.where(veg, chm, 0), 1.0)
     peak = veg & (sm == ndimage.maximum_filter(sm, 7)) & (sm > 2.5)
     rr_, cc_ = np.nonzero(peak)

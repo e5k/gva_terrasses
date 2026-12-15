@@ -139,3 +139,11 @@ footer a,#detail a{color:inherit}
 }
 .winter{margin:4px 0 2px;padding:4px 8px;border-left:3px solid var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent);font-size:13px;font-weight:600}
 .winter span{font-weight:400;color:var(--muted)}
+/* touch: the whole scrub strip is the slider (see app.js), with a finger-sized hit area */
+.scrub.touch{touch-action:none;padding:8px 0;margin:-8px 0;-webkit-user-select:none;user-select:none}
+.scrub.touch input{pointer-events:none;height:32px}
+.scrub.touch .axis{pointer-events:none}
+/* data credits: same mono kicker style as the header ("LIDAR 2025 · SITG · TPG") */
+#credits{font:9px/1.7 var(--mono);letter-spacing:.075em;text-transform:uppercase}
+#credits a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+#credits a:hover{color:var(--accent)}
