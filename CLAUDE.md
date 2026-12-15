@@ -115,3 +115,7 @@ Built end to end on the real sources for the default pilot bbox (58 s on 4 cores
 - Seb (2026-12-15 evening): summer-only terraces stay visible out of season with the note "Normalement pas de terrasse en
   hiver, mais essayez toujours !" (list + popup), sun computed on their summer footprint. Mobile: "Plein écran" button
   (body.full) hides the panel and gives the stage 100dvh.
+- Grouping fix (2026-12-15): SITG pieces are grouped per café by NOM_CAFE (same name > 80 m apart = another branch),
+  not by nearest OSM venue (that merged Ottolenghi's year-round terrace into SACHI). The OSM venue is attached only when
+  its name matches NOM_CAFE (word overlap or squashed containment: TERRAROSSA = Terra Rossa), or, for unnamed permits,
+  when it is within 12 m. "CAFE " prefix of permit names is stripped. 1019 -> 1265 SITG terraces.

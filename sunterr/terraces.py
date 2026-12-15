@@ -36,6 +36,12 @@ def _season(attrs):
 
 
 def _title(name):
+    # SITG permit names read "CAFE <ENSEIGNE>" whatever the business; "CAFE ?" = unknown
+    if name:
+        n = name.strip()
+        if n.upper().startswith("CAFE ") and len(n) > 5:
+            n = n[5:].strip()
+        name = None if n in ("?", "") else n
     if name and name.isupper():
         return " ".join(w.capitalize() if len(w) > 2 else w.lower() for w in name.split())
     return name
@@ -98,6 +104,42 @@ def _guess_name(attrs):
         if isinstance(v, str) and v.strip() and any(n in kl for n in NAME_KEYS):
             return v.strip()
     return None
+
+
+_STOP = {"cafe", "café", "restaurant", "bar", "le", "la", "les", "l", "du", "de", "des", "chez", "the", "et", "&", "brasserie", "tea", "room"}
+
+
+def _norm(name):
+    import unicodedata
+    n = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode().lower()
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in n).split())
+
+
+def _tokens(name):
+    return {w for w in _norm(name).split() if w not in _STOP and len(w) > 1}
+
+
+def _match_venue(tree, venues, c, name, dist, near=12.0):
+    """OSM venue for a SITG piece: one whose name shares a word with NOM_CAFE within `dist`,
+    else the nearest one within `near` m (the permit point sits in front of the door)."""
+    idx = tree.query_ball_point([c.x, c.y], dist)
+    if not idx:
+        return None
+    tk = _tokens(name) if name else set()
+    def same(vn):
+        vt = _tokens(vn or "")
+        if tk & vt:
+            return True
+        a, b = "".join(sorted(tk, key=_norm(name).find)), "".join(sorted(vt, key=_norm(vn or "").find))
+        return len(a) >= 4 and len(b) >= 4 and (a in b or b in a)     # "TERRAROSSA" = "Terra Rossa"
+    named = [j for j in idx if tk and same(venues[j].get("name"))]
+    if tk and not named:
+        return None          # the permit names another business than the OSM venues around
+    pick = named or idx
+    j = min(pick, key=lambda j: (venues[j]["x"] - c.x) ** 2 + (venues[j]["y"] - c.y) ** 2)
+    if not named and (venues[j]["x"] - c.x) ** 2 + (venues[j]["y"] - c.y) ** 2 > near ** 2:
+        return None
+    return int(j)
 
 
 def _clean_attrs(attrs):
@@ -166,13 +208,20 @@ def assemble(sitg_feats, venues, bbox, buildings, match_dist=30.0):
             continue
         c = g.representative_point()
         season = _season(attrs)
-        vi = None
-        if tree is not None:
-            d, j = tree.query([c.x, c.y])
-            if d <= match_dist:
-                vi = int(j)
+        # one terrace per café: SITG pieces are grouped by the permit holder's name (NOM_CAFE),
+        # never by "nearest OSM venue" (that merged neighbours: Ottolenghi's year-round terrace
+        # ended up under SACHI). The OSM venue only lends name / type / hours / website.
+        nm = _guess_name(attrs)
         no = attrs.get("NO_TERRASSE")
-        key = ("osm", vi) if vi is not None else (("no", no) if no else ("sitg", id(f)))
+        if nm:   # same name more than 80 m away = another branch of a chain
+            k = 0
+            while ("name", _norm(nm), k) in groups and min(
+                    q.distance(c) for q in groups[("name", _norm(nm), k)]["geoms"] + groups[("name", _norm(nm), k)]["summer"]) > 80:
+                k += 1
+            key = ("name", _norm(nm), k)
+        else:
+            key = ("no", no) if no else ("sitg", id(f))
+        vi = _match_venue(tree, venues, c, nm, match_dist) if tree is not None else None
         grp = groups.setdefault(key, {"geoms": [], "summer": [], "seasons": set(), "layers": set(), "attrs": []})
         if season is None:
             grp["geoms"].append(g)
@@ -181,12 +230,14 @@ def assemble(sitg_feats, venues, bbox, buildings, match_dist=30.0):
             grp["seasons"].add(season)
         grp["layers"].add(attrs.get("OBJET") or f["layer"])
         grp["attrs"].append(_clean_attrs(f["attributes"]))
-        grp["venue"] = vi
+        grp.setdefault("venues", []).append(vi)
         grp.setdefault("name", _guess_name(f["attributes"]))
 
     out = []
     used = set()
     for key, grp in groups.items():
+        vs = [v for v in grp["venues"] if v is not None]
+        grp["venue"] = max(set(vs), key=vs.count) if vs else None
         year = unary_union(grp["geoms"]) if grp["geoms"] else Polygon()
         summer = unary_union(grp["summer"]).difference(year) if grp["summer"] else Polygon()
         g = unary_union([year, summer])
