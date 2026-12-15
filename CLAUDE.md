@@ -1,0 +1,110 @@
+# Notes for Claude Code
+
+Prototype web app: find sunny café/bar/restaurant terraces in Geneva, reachable by walking,
+cycling or public transport, ranked by sun remaining on arrival. See README.md for usage.
+
+## Layout
+- `build.py`: orchestrates the pipeline. `sunterr/`: fetch, rasters, network, terraces,
+  horizon (numba), transit (GTFS → connections).
+- `web/`: static app. `engine.js` has the sun, Dijkstra and CSA logic (no DOM, tested in Node);
+  `app.js` is the UI (Leaflet); `vendor/` holds Leaflet 1.9.4, suncalc and opening_hours 3.16.
+- `tests/make_synthetic.py` writes fake inputs in the real formats into `data/raw`.
+  `tests/test_engine.mjs` checks the browser engine (solar position vs pvlib, DST, sun table,
+  routing, CSA journeys).
+
+## Status
+Whole chain verified end to end on **synthetic data only**. The build machine could not reach
+the real data hosts, so these assumptions about the real sources are UNVERIFIED and are the
+first things to check when running `python build.py` against the real sources:
+
+1. **swisstopo STAC** (`fetch.stac_tiles`): item ids matching `_(YYYY)_(XXXX-YYYY)$`, and asset
+   file names containing `_0.5_2056` (swissSURFACE3D raster) or `_2_2056` (swissALTI3D).
+   Collections: `ch.swisstopo.swisssurface3d-raster`, `ch.swisstopo.swissalti3d`.
+2. **SITG terraces** (`fetch.fetch_terraces`): service `VDG_TERRASSE_RESTO/MapServer`.
+   Assumes polygon layers, esri JSON rings, and `resultOffset` paging. Attribute names are
+   unknown, so `terraces._guess_name` looks for keys containing nom/enseigne/etablissement.
+   Inspect `data/raw/sitg_terraces.json` and adapt (season/type fields are worth surfacing in
+   the UI). Polygons may slightly overlap building edges: points inside OSM buildings are dropped.
+3. **Copernicus GLO-30** URL pattern in `fetch.COP` (bucket `copernicus-dem-30m`, tiles
+   N45–N46, E005–E007).
+4. **GTFS** (`fetch.fetch_gtfs`): CKAN `package_show?id=timetable-YYYY-gtfs2020` on
+   data.opentransportdata.swiss, newest `.zip` resource. The 2027 timetable year starts
+   2026-12-13. `transit.py` streams `stop_times.txt` with pyarrow and collapses platforms onto
+   `parent_station`. Check memory, time, and that TPG tram/bus + Léman Express appear.
+5. **Overpass**: three queries (venues, highways with `(._;>;)`, buildings with `out geom`).
+   May time out on overpass-api.de; a fallback endpoint is included.
+
+## Real-data run (2026-12-15)
+Built end to end on the real sources for the default pilot bbox (58 s on 4 cores):
+1025 terraces (1019 SITG, 6 OSM-estimated), 16 062 points, 295 transit stops.
+- swisstopo STAC: assumptions hold; newest DSM tiles are 2025.
+- SITG: the service is ONE **point** layer, not polygons. Fields: NOM_CAFE, NO_TERRASSE, LIEU,
+  OBJET ("terrasse à l'année", "terrasse d'été [sur chaussée|sur privé]", ...), DEBUT/FIN
+  (dd.mm; a season only for été/hiver pieces), LARGEUR/LONGUEUR/SURFACE (m). `terraces.point_footprint`
+  draws LONGUEUR x LARGEUR rectangles centred on the point, long side along the nearest facade,
+  minus OSM buildings. Pieces are grouped per OSM venue (≤30 m) or NO_TERRASSE.
+- Seasons: summer-only pieces get their own sample points after the year-round ones
+  (`ny` = year-round count, `season` = [MMDD, MMDD]); `engine.sunTable` uses only the first `ny`
+  points out of season and marks venues with ny=0 as closed.
+- GTFS: the CKAN API answers 403 to scripts; `fetch._gtfs_from_page` scrapes the dataset page
+  (download redirects to r2.cloudflarestorage.com). TPG tram/bus and Léman Express are present.
+- Overpass: HTTP-200 HTML error pages are now rejected. From cloud machines Overpass and
+  Geofabrik reset connections; fetch OSM on a normal network if that happens.
+- Sanity: lakeside terraces lead in December (Buvette des Bains sun 08:38–16:16, terrain cuts
+  ~30 min before astronomical sunset); 129/1025 terraces get any sun on 15 Dec vs 617 on 21 Jun.
+  Cornavin → Plainpalais ≈ 17 min door to door (bus 5/6/10 + tram 12, ~10 min on board).
+
+## 3D view (2026-12-15)
+- `sunterr/mesh.py` exports `web/data/3d/`: 1 m block-max DSM (uint16 cm above `base`), class grid
+  (ground / building = OSM footprint, raised cells within 2 m of one / vegetation / water ≤ 372.6 m),
+  far-terrain horizon at the scene centre, terrace outlines in the scene frame. ~37 MB for the pilot.
+  Skip with `--no-3d`.
+- `web/view3d.js` (Three.js 0.171, vendored, importmap in index.html): 250 m tiles with LOD 1/2/4 m,
+  DirectionalLight shadow map (4096², extent follows zoom), sun from `engine.solarPosition`, light off
+  when the sun is under the far horizon, sky tinted by sun height, dashed sun-path arc.
+  Terraces/pins coloured from the same sun table as the list (amber sun, slate shade, grey filtered).
+- `app.js`: Carte/3D switch sharing the sidebar; clicking a terrace (2D or 3D) opens a popup and
+  highlights + scrolls the list item (pinned on top if outside the filters); "Ma position" shows a
+  blue GPS dot (auto when permission already granted); 3D time scrubber with play.
+- Basemap: CARTO now needs an API key, so swisstopo WMTS (grey map, SWISSIMAGE) + OSM.
+
+## Sanity checks to do on real data
+- Pick known terraces (e.g. Bains des Pâquis, Place du Bourg-de-Four, Plainpalais) and compare
+  the sun timeline with reality or with Shadowmap.
+- Late-afternoon winter sun should be cut by the Jura; early winter sun near Salève/Alps.
+- Horizon run time: about 1000 terraces × 16 pts × 271 az should take well under a minute with
+  numba on Apple silicon.
+- Transit: from Cornavin to Plainpalais by tram should be ≈ 8–12 min door to door.
+
+## Ideas / next steps
+- Leaf-on tree mask (SITG canopy MNC) for May–October.
+- Live shadow overlay on the map (2 m DSM in a Web Worker).
+- Real-time GTFS-RT, public holidays, the venue's own seasonal terraces (été/hiver layers).
+- Deploy as a static site (GitHub Pages); data files are plain JSON/binary.
+
+## Round 3 (2026-12-15)
+- 3D is the default view (`setView("3d")` at boot; the Leaflet map shows while the 37 MB model loads).
+- 2D basemap: SITG city plan (grey default, colour alt) from `raster.sitg.ge.ch/.../PLAN_SITG[_GRIS]_EPSG2056/MapServer/export`
+  with `bboxSR=imageSR=3857`, 512 px tiles. The SITG cache is LV95-only, so the server reprojects on the fly. swisstopo + OSM remain as alternatives.
+- 3D controls: left-drag pans along the ground, right-drag orbits; HUD chip swaps them (`V3.setDrag("pan"|"rotate")`). Arrow keys pan, zoom goes to the cursor.
+- Ink outline: world (layer 0) renders to a multisampled target with a depth texture; a full-screen pass inks where the Laplacian of 1/viewZ jumps
+  (plane-invariant, so flat ground stays clean), with a small sine wobble. Anything with `depthTest:false` is moved to layer 1 and drawn after the ink.
+  Keep `depthWrite:false` on new overlay-ish materials or they get outlined. HUD chip "Encre" toggles it (`V3.setInk`).
+- 3D popup (`place3dPopup`) is clamped to the stage, flips below the marker when there's no room above, and avoids the HUD; `--ax` moves the arrow.
+
+## Round 4 (2026-12-15)
+- 3D water and bridges now come from the SITG cadastre (`fetch.fetch_cover` -> data/raw/sitg_cover.json):
+  CAD_NATURE_SOL TYPE='eau' (minus buried streams) and CAD_OBJETDIVERS_POLY "pont, passerelle". Bridges used to
+  render as vegetation: swissALTI3D (DTM) has no bridges, so the deck is "raised > 2 m outside any building".
+  Bridge cells are now class 4 (paving colour); water cells are flattened to the DTM and drawn deep teal.
+  Without the cover file, mesh.py falls back to the old lake-level rule.
+- Ink outline is always on (no toggle).
+- Summer-only terraces out of season: the sun table is still computed on the whole footprint (`closed` flags them),
+  the popup says the terrace is closed and when it opens instead of a misleading "0 % au soleil".
+- tests/test_engine.mjs assumes the synthetic data's tram; it fails at "tram" on the real build (pre-existing).
+- Round 5: terraces with no part open on the date (`SUN.closed`) are removed from the 2D map, the 3D scene, picking and
+  the list; the count reads "N sur M terrasses ouvertes". Inside SITG water polygons everything but OSM building footprints
+  and bridge decks is flattened to the DTM and classed water (no more boats, moorings or overhanging crowns on the Rhône).
+- Building mask (2026-12-15): SITG CAD_BATIMENT_HORSOL outlines (in sitg_cover.json "building") + OSM, raised cells within
+  2 m of either are building; remaining raised patches that are smooth (3x3 range < 0.35 m) and >= 25 m² are building too.
+  SITG's spatial index sometimes errors (ORA-29902): `_sitg_polys` then falls back to a COMMUNE IN (...) query and clips locally.

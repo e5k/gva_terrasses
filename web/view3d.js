@@ -1,0 +1,511 @@
+// 3D view: swisstopo LiDAR surface (1 m) with real-time sun shadows (Three.js).
+// Scene frame: x = east (m from the grid's west edge), y = up (m above meta.base), z = south.
+// Look: faceted toon shading in the e5k palette (deep teal, cream, amber, burnt orange).
+import * as THREE from "three";
+import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import * as E from "./engine.js";
+
+const TILE = 250;                       // cells per tile side
+const C = {                             // palette (e5k.github.io)
+  abyss: 0x031f29, navy: 0x142638, cream: 0xf5e9cf, amber: 0xedb957, orange: 0xb84e25,
+  teal: 0x266c6a, steel: 0x406891, slate: 0x596572, paper: 0xf9f9f9, ink: 0x202525,
+};
+const CLS = [                           // vertex colours per class
+  [0.70, 0.68, 0.64],   // ground: warm grey
+  [1.00, 0.93, 0.79],   // building: cream
+  [0.20, 0.52, 0.47],   // vegetation: teal
+  [0.03, 0.17, 0.21],   // water: deep teal (SITG cadastral water surfaces)
+  [0.84, 0.80, 0.73],   // bridge deck: paving, a touch lighter than the ground
+];
+const PIN = { sun: "#edb957", shade: "#406891", off: "#596572" };
+
+// WGS84 <-> LV95 (swisstopo approximate formulas, ~1 m)
+export function toLV95(lon, lat) {
+  const p = (lat * 3600 - 169028.66) / 10000, l = (lon * 3600 - 26782.5) / 10000;
+  const E_ = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3;
+  const N = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3;
+  return [E_, N];
+}
+export function toWGS(E_, N) {
+  const y = (E_ - 2600000) / 1e6, x = (N - 1200000) / 1e6;
+  const l = 2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * x * x - 0.0436 * y ** 3;
+  const p = 16.9023892 + 3.238272 * x - 0.270978 * y * y - 0.002528 * x * x - 0.0447 * y * y * x - 0.014 * x ** 3;
+  return [l * 100 / 36, p * 100 / 36];
+}
+
+// canvas sprites: crisp, constant screen size
+function spriteTex(draw, w = 128, h = 128) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const dotTex = (fill, ring = "#f9f9f9", r = 0.36) => spriteTex((g, w) => {
+  g.beginPath(); g.arc(w / 2, w / 2, w * r, 0, 7); g.fillStyle = fill; g.fill();
+  g.lineWidth = w * 0.09; g.strokeStyle = ring; g.stroke();
+});
+function tagTex(text, bg, fg) {            // label box with a pointer: [ LABEL ]▼
+  return spriteTex((g, w) => {
+    g.font = "800 44px system-ui, -apple-system, sans-serif";
+    const tw = g.measureText(text).width, bw = tw + 44, x = (w - bw) / 2;
+    g.fillStyle = bg; g.fillRect(x, 8, bw, 70);
+    g.beginPath(); g.moveTo(w / 2 - 16, 78); g.lineTo(w / 2 + 16, 78); g.lineTo(w / 2, 104); g.fill();
+    g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, w / 2, 45);
+  }, 320, 112);
+}
+
+export async function create(container, opts) {
+  const { onPick, onProgress } = opts;
+  const get = async (f, type) => {
+    const r = await fetch(`data/3d/${f}`);
+    if (!r.ok) throw new Error(`3d/${f}: ${r.status}`);
+    if (type === "json") return r.json();
+    const rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onProgress?.(f, got); }
+    const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+    return buf.buffer;
+  };
+  const meta = await get("meta.json", "json");
+  const [dsmBuf, clsBuf, T3] = await Promise.all([get("dsm.bin"), get("cls.bin"), get("terraces3d.json", "json")]);
+  const Z = new Uint16Array(dsmBuf), CL = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
+  const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
+  const scenePos = (lon, lat) => { const [e, n] = toLV95(lon, lat); return [e - meta.x0, meta.y0 - n]; };
+  const groundAt = (x, z) => {   // lowest surface around (x,z): ground under trees/awnings
+    let m = Infinity; const c = Math.floor(x), r = Math.floor(z);
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) m = Math.min(m, hAt(c + dc, r + dr));
+    return m;
+  };
+
+  // ---------------------------------------------------------------- renderer / scene
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, 1, 2, 20000);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI * 0.47;
+  controls.minDistance = 30; controls.maxDistance = 4000;
+  controls.screenSpacePanning = false;     // pan slides along the ground
+  controls.zoomToCursor = true;
+  controls.listenToKeyEvents(window);      // arrow keys pan
+  function setDrag(mode) {                 // "pan": left-drag moves the map, right-drag orbits; "rotate": the reverse
+    const pan = mode !== "rotate";
+    controls.mouseButtons = { LEFT: pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: pan ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
+    controls.touches = { ONE: pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: pan ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN };
+  }
+  setDrag("pan");
+
+  // shade is lit only by a teal sky: shadows read as deep teal, sunlit faces as cream/amber
+  const hemi = new THREE.HemisphereLight(0x7fb7b0, 0x0b3a44, 1.25);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe2a8, 3.4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -650, right: 650, top: 650, bottom: -650, near: 10, far: 6000 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+  scene.add(sun, sun.target);
+
+  // sky gradient retinted with the sun height: abyss night, amber dusk, steel-blue day
+  const skyCan = document.createElement("canvas"); skyCan.width = 2; skyCan.height = 256;
+  const skyTex = new THREE.CanvasTexture(skyCan); skyTex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = skyTex;
+  scene.fog = new THREE.Fog(0xedb957, 2600, 9000);
+  const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max(0, Math.min(1, t)));
+  function paintSky(el) {
+    const day = (el + 2) / 30;
+    const top = el < -6 ? new THREE.Color(C.abyss) : mix(C.navy, C.steel, day);
+    const hor = el < -6 ? new THREE.Color(0x1d3b47) : mix(C.orange, C.amber, day * 1.4).lerp(new THREE.Color(C.cream), Math.max(0, day - 0.6));
+    const g = skyCan.getContext("2d"), grd = g.createLinearGradient(0, 0, 0, 256);
+    grd.addColorStop(0, `#${top.getHexString()}`); grd.addColorStop(0.7, `#${hor.getHexString()}`); grd.addColorStop(1, `#${hor.getHexString()}`);
+    g.fillStyle = grd; g.fillRect(0, 0, 2, 256); skyTex.needsUpdate = true;
+    scene.fog.color.copy(hor);
+  }
+
+  // ---------------------------------------------------------------- terrain tiles (LOD 1/2/4 m), faceted toon
+  const ramp = new THREE.DataTexture(new Uint8Array([70, 70, 70, 255, 150, 150, 150, 255, 255, 255, 255, 255]), 3, 1);
+  ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+  const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
+  mat.flatShading = true;
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2),
+    new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[0]), gradientMap: ramp }));
+  // the infinite ground plane sits below the lowest cell (meta.base = floor of the minimum height): at y=3 it
+  // cut through the Rhône downstream of the Seujet dam (water 1-4 m above base) and z-fought with it
+  base.position.set(W / 2, -1.5, H / 2); base.receiveShadow = true; scene.add(base);
+  const idxCache = {};
+  function indices(n) {
+    if (idxCache[n]) return idxCache[n];
+    const a = new Uint32Array((n - 1) * (n - 1) * 6); let k = 0;
+    for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) {
+      const i = r * n + c; a[k++] = i; a[k++] = i + n; a[k++] = i + 1; a[k++] = i + 1; a[k++] = i + n; a[k++] = i + n + 1;
+    }
+    return (idxCache[n] = new THREE.BufferAttribute(a, 1));
+  }
+  function tileGeom(tc, tr, step) {
+    const c0 = tc * TILE, r0 = tr * TILE, n = Math.floor(TILE / step) + 1;
+    const pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const c = Math.min(W - 1, c0 + i * step), r = Math.min(H - 1, r0 + j * step), k = (j * n + i) * 3;
+      let h = Z[r * W + c] * sc;
+      if (step > 1) for (let dr = 0; dr < step && r + dr < H; dr++) for (let dc = 0; dc < step && c + dc < W; dc++) h = Math.max(h, Z[(r + dr) * W + c + dc] * sc);
+      pos[k] = c + 0.5; pos[k + 1] = h; pos[k + 2] = r + 0.5;
+      const cc = CLS[CL[r * W + c]] || CLS[0];
+      col[k] = cc[0]; col[k + 1] = cc[1]; col[k + 2] = cc[2];
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    g.setIndex(indices(n));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
+  const tiles = [];
+  for (let tr = 0; tr * TILE < H - 1; tr++) for (let tc = 0; tc * TILE < W - 1; tc++) {
+    const m = new THREE.Mesh(undefined, mat);
+    m.castShadow = m.receiveShadow = true;
+    tiles.push({ tc, tr, cx: (tc + 0.5) * TILE, cz: (tr + 0.5) * TILE, lod: 0, geoms: {}, m });
+    scene.add(m);
+  }
+  let lodQueue = [];
+  function updateLOD() {
+    const t = controls.target, d = camera.position.distanceTo(t);
+    const near = Math.max(350, d * 0.9), mid = near * 2.2;
+    lodQueue = [];
+    for (const x of tiles) {
+      const dist = Math.hypot(x.cx - t.x, x.cz - t.z);
+      const want = dist < near ? 1 : dist < mid ? 2 : 4;
+      if (want !== x.lod) lodQueue.push([dist, x, want]);
+    }
+    lodQueue.sort((a, b) => a[0] - b[0]);
+  }
+  function pumpLOD(budget = 6) {
+    while (budget-- > 0 && lodQueue.length) {
+      const [, x, want] = lodQueue.shift();
+      x.geoms[want] ??= tileGeom(x.tc, x.tr, want);
+      x.m.geometry = x.geoms[want]; x.lod = want;
+      for (const k of [1, 2]) if (k !== want && x.geoms[k] && want > k) { x.geoms[k].dispose(); delete x.geoms[k]; }
+    }
+  }
+
+  // ---------------------------------------------------------------- terraces: footprint + screen-size marker
+  const tGroup = new THREE.Group(); scene.add(tGroup);
+  const fMat = { sun: new THREE.MeshBasicMaterial({ color: C.amber }), shade: new THREE.MeshBasicMaterial({ color: C.steel }),
+    off: new THREE.MeshBasicMaterial({ color: C.slate, transparent: true, opacity: 0.75 }) };
+  const sMat = Object.fromEntries(Object.entries(PIN).map(([k, c]) => [k, new THREE.SpriteMaterial({ map: dotTex(c), sizeAttenuation: false, depthTest: false })]));
+  const T = T3.map((t, i) => {
+    const shapes = t.r.map(fl => new THREE.Shape(Array.from({ length: fl.length / 2 }, (_, k) => new THREE.Vector2(fl[2 * k], -fl[2 * k + 1]))));
+    const foot = new THREE.Mesh(new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2), fMat.off);
+    const y = groundAt(t.c[0], t.c[1]);
+    foot.position.y = y + 0.25; foot.userData.i = i; foot.renderOrder = 2;
+    const dot = new THREE.Sprite(sMat.off);
+    dot.position.set(t.c[0], y + 4, t.c[1]); dot.userData.i = i; dot.renderOrder = 10;
+    tGroup.add(foot, dot);
+    return { foot, dot, y, state: "off" };
+  });
+  const selTex = spriteTex((g, w) => {
+    g.beginPath(); g.arc(w / 2, w / 2, w * 0.42, 0, 7); g.lineWidth = w * 0.08; g.strokeStyle = "#b84e25"; g.stroke();
+    g.beginPath(); g.arc(w / 2, w / 2, w * 0.27, 0, 7); g.fillStyle = "#b84e25"; g.fill();
+    g.lineWidth = w * 0.06; g.strokeStyle = "#f9f9f9"; g.stroke();
+  });
+  const selSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: selTex, sizeAttenuation: false, depthTest: false }));
+  selSprite.renderOrder = 12; selSprite.visible = false; scene.add(selSprite);
+  const selStem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]),
+    new THREE.LineBasicMaterial({ color: C.orange, depthTest: false }));
+  selStem.renderOrder = 11; selStem.visible = false; scene.add(selStem);
+
+  // departure ("DÉPART") and GPS ("VOUS") markers: labelled tags on a stem, plus a ground ring
+  function marker(text, bg, fg) {
+    const g = new THREE.Group();
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex(text, bg, fg), sizeAttenuation: false, depthTest: false }));
+    tag.center.set(0.5, 0.02); tag.renderOrder = 13;
+    const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]),
+      new THREE.LineBasicMaterial({ color: new THREE.Color(bg), depthTest: false }));
+    stem.renderOrder = 12;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.5, 4.5, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(bg), transparent: true, opacity: 0.85, depthTest: false }));
+    ring.renderOrder = 12;
+    g.add(stem, ring, tag); g.visible = false; scene.add(g);
+    return { g, tag, stem, ring };
+  }
+  const origin = marker("DÉPART", "#b84e25", "#f9f9f9"), me = marker("VOUS", "#031f29", "#edb957");
+  function place(b, lon, lat) {
+    if (lon == null) { b.g.visible = false; return; }
+    const [x, z] = scenePos(lon, lat);
+    b.g.position.set(x, groundAt(x, z) + 0.4, z); b.g.visible = true;
+  }
+
+  // ---------------------------------------------------------------- itinerary: ribbon on the ground + transit arcs
+  const routeGroup = new THREE.Group(); scene.add(routeGroup);
+  const rMat = {
+    walk: new THREE.MeshBasicMaterial({ color: C.orange, side: THREE.DoubleSide }),
+    ghost: new THREE.MeshBasicMaterial({ color: C.orange, transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide }),
+    ride: new THREE.MeshBasicMaterial({ color: C.teal }),
+    rideGhost: new THREE.MeshBasicMaterial({ color: C.teal, transparent: true, opacity: 0.4, depthTest: false }),
+  };
+  function ribbon(pts, width) {           // flat strip following the ground, 1.2 m up
+    const P = [];
+    for (const p of pts) { if (P.length && Math.hypot(p[0] - P.at(-1)[0], p[1] - P.at(-1)[1]) < 0.5) continue; P.push(p); }
+    const D = [];
+    for (let k = 0; k < P.length; k++) {
+      if (k) { const [x0, z0] = P[k - 1], [x1, z1] = P[k], n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 4); for (let s = 1; s < n; s++) D.push([x0 + (x1 - x0) * s / n, z0 + (z1 - z0) * s / n]); }
+      D.push(P[k]);
+    }
+    const v = [], idx = [];
+    for (let k = 0; k < D.length; k++) {
+      const [x, z] = D[k], a = D[Math.max(0, k - 1)], b = D[Math.min(D.length - 1, k + 1)];
+      let dx = b[0] - a[0], dz = b[1] - a[1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+      const y = groundAt(x, z) + 1.2;
+      v.push(x - dz * width / 2, y, z + dx * width / 2, x + dz * width / 2, y, z - dx * width / 2);
+      if (k) { const i = 2 * k; idx.push(i - 2, i - 1, i, i - 1, i + 1, i); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.setIndex(idx);
+    return g;
+  }
+  function arcTube(a, b) {                 // transit ride: arc between stops
+    const [x0, z0] = a, [x1, z1] = b, d = Math.hypot(x1 - x0, z1 - z0);
+    const y0 = groundAt(x0, z0) + 2, y1 = groundAt(x1, z1) + 2, top = Math.max(y0, y1) + Math.min(120, 0.18 * d + 15);
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3((x0 + x1) / 2, top, (z0 + z1) / 2), new THREE.Vector3(x1, y1, z1));
+    return new THREE.TubeGeometry(curve, 48, 1.6, 8, false);
+  }
+  function setRoute(legs) {
+    for (const o of routeGroup.children) o.geometry.dispose();
+    routeGroup.clear();
+    for (const l of legs || []) {
+      const pts = l.pts.map(([lat, lon]) => scenePos(lon, lat));
+      if (pts.length < 2) continue;
+      const g = l.type === "ride" ? arcTube(pts[0], pts.at(-1)) : ribbon(pts, l.type === "bike" ? 3.5 : 2.6);
+      const [m1, m2] = l.type === "ride" ? [rMat.ride, rMat.rideGhost] : [rMat.walk, rMat.ghost];
+      const ghost = new THREE.Mesh(g, m2); ghost.renderOrder = 3;
+      routeGroup.add(new THREE.Mesh(g, m1), ghost);
+    }
+    layersDirty = true;
+  }
+
+  // ---------------------------------------------------------------- sun disc + path arc
+  const R_ARC = 1800;
+  const arcGeo = new THREE.BufferGeometry(), arc = new THREE.Line(arcGeo, new THREE.LineDashedMaterial({ color: C.amber, dashSize: 50, gapSize: 30, fog: false, depthWrite: false }));
+  const sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: spriteTex((g, w) => {
+    const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    r.addColorStop(0, "#fff6dc"); r.addColorStop(0.28, "#edb957"); r.addColorStop(0.32, "rgba(237,185,87,0.55)"); r.addColorStop(1, "rgba(184,78,37,0)");
+    g.fillStyle = r; g.fillRect(0, 0, w, w);
+  }), fog: false, depthWrite: false }));
+  sunDisc.scale.set(520, 520, 1);
+  scene.add(arc, sunDisc);
+  const dirVec = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
+  let arcDate = null;
+  function drawArc(date) {
+    const pts = [];
+    for (let m = 0; m <= 1440; m += 5) {
+      const p = E.solarPosition(E.localMinuteToUTC(date, m));
+      if (p.el > -2) pts.push(dirVec(p.az, p.el).multiplyScalar(R_ARC));
+    }
+    arcGeo.setFromPoints(pts); arc.computeLineDistances(); arcDate = date;
+  }
+
+  // ---------------------------------------------------------------- state
+  const st = { date: null, minute: 720, sel: -1, pct: null, closed: null, thr: 50, ok: null };
+  const farH = az => { const h = meta.far_horizon; if (!h) return 0; const k = Math.round(az) - meta.az_min; return k >= 0 && k < h.length ? h[k] : 0; };
+  let sunInfo = { az: 180, el: 30, blocked: false };
+  function applySun() {
+    if (!st.date) return;
+    const p = E.solarPosition(E.localMinuteToUTC(st.date, st.minute));
+    const blocked = p.el <= farH(p.az);
+    sunInfo = { az: p.az, el: p.el, blocked };
+    const k = Math.max(0, Math.min(1, (p.el - farH(p.az)) / 6)), hi = Math.min(1, p.el / 30);
+    sun.intensity = blocked ? 0 : 3.4 * (0.4 + 0.6 * k);
+    sun.color.copy(mix(0xff9a52, 0xfff1d6, hi));
+    hemi.intensity = p.el > 0 ? 1.25 : 0.7;
+    hemi.color.set(p.el > 0 ? 0x7fb7b0 : 0x3a6b78);
+    sun.userData.dir = dirVec(p.az, p.el);
+    sunDisc.visible = p.el > -1;
+    paintSky(p.el);
+    if (arcDate !== st.date) drawArc(st.date);
+    colourTerraces();
+  }
+  function colourTerraces() {
+    if (!st.pct) return;
+    const m = Math.min(1439, Math.round(st.minute));
+    for (let i = 0; i < T.length; i++) {
+      const s = st.closed?.[i] || (st.ok && !st.ok[i]) ? "off" : st.pct[i * 1440 + m] >= st.thr ? "sun" : "shade";
+      const vis = !st.closed?.[i];      // out of season: hidden altogether
+      T[i].foot.visible = T[i].dot.visible = vis;
+      if (s === T[i].state) continue;
+      T[i].state = s; T[i].foot.material = fMat[s]; T[i].dot.material = sMat[s];
+    }
+  }
+
+  // ---------------------------------------------------------------- picking
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  let down = null;
+  renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    ndc.set((px / r.width) * 2 - 1, -(py / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    let best = -1, bd = 14;                // markers are screen-sized: pick in screen space
+    const v = new THREE.Vector3();
+    for (let i = 0; i < T.length; i++) {
+      if (!T[i].dot.visible) continue;
+      v.copy(T[i].dot.position).project(camera); if (v.z > 1) continue;
+      const d = Math.hypot((v.x + 1) / 2 * r.width - px, (1 - v.y) / 2 * r.height - py);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) return onPick?.({ i: best });
+    const hit = ray.intersectObjects(T.filter(t => t.foot.visible).map(t => t.foot))[0];
+    if (hit) return onPick?.({ i: hit.object.userData.i });
+    const g = ray.intersectObjects(tiles.map(t => t.m))[0];
+    if (g) onPick?.({ lv95: [meta.x0 + g.point.x, meta.y0 - g.point.z] });
+  });
+  const pv = new THREE.Vector3();
+  function screenOf(i) {
+    pv.copy(st.sel === i ? selSprite.position : T[i].dot.position).project(camera);
+    if (pv.z > 1) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    return [(pv.x + 1) / 2 * r.width, (1 - pv.y) / 2 * r.height - 16];
+  }
+
+  // ---------------------------------------------------------------- camera
+  let fly = null;
+  function flyTo(target, pos) { fly = { t0: performance.now(), a: [controls.target.clone(), camera.position.clone()], b: [target, pos] }; }
+  function focus(i, dist = 300) {
+    const t = T3[i]; if (!t) return;
+    const y = T[i].y;
+    const dir = camera.position.clone().sub(controls.target); dir.y = 0;
+    if (dir.lengthSq() < 1) dir.set(0, 0, 1);
+    dir.normalize();
+    flyTo(new THREE.Vector3(t.c[0], y, t.c[1]), new THREE.Vector3(t.c[0] + dir.x * dist * 0.75, y + dist * 0.65, t.c[1] + dir.z * dist * 0.75));
+  }
+  {
+    const cx = W / 2, cz = H / 2, y = hAt(cx, cz);
+    controls.target.set(cx, y, cz);
+    camera.position.set(cx - 500, y + 650, cz + 900);
+  }
+
+  // ---------------------------------------------------------------- ink outline (post pass)
+  // World geometry (layer 0) goes to an off-screen target with its depth; a full-screen pass draws ink where the
+  // Laplacian of 1/depth jumps (silhouettes, roof steps and ridges; zero on any plane, so ground stays clean), with a
+  // slight hand-drawn wobble. Overlays (markers, tags, ghost routes: anything drawn without depth test) go on
+  // layer 1 and are drawn afterwards, on top of the ink.
+  let layersDirty = true;
+  const OVER = 1;
+  function assignLayers() {
+    scene.traverse(o => { const m = o.material; if (m && !Array.isArray(m)) m.depthTest === false ? o.layers.set(OVER) : o.layers.set(0); });
+    layersDirty = false;
+  }
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  rt.depthTexture = new THREE.DepthTexture(1, 1);
+  const inkMat = new THREE.ShaderMaterial({
+    uniforms: { tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new THREE.Vector2(1, 1) },
+      near: { value: camera.near }, far: { value: camera.far }, inkCol: { value: new THREE.Color(C.abyss) },
+      px: { value: 1 }, fade: { value: new THREE.Vector2(1500, 6000) } },
+    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+    fragmentShader: `
+      #include <packing>
+      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px; uniform vec3 inkCol;
+      varying vec2 vUv;
+      float iz(vec2 uv) { return 1.0 / -perspectiveDepthToViewZ(texture2D(tDep, uv).x, near, far); }
+      void main() {
+        vec4 col = texture2D(tCol, vUv);
+        vec2 frag = vUv * res, o = px / res;
+        vec2 wob = vec2(sin(frag.y * 0.05 + 1.3) + 0.5 * sin(frag.y * 0.17), cos(frag.x * 0.045) + 0.5 * sin(frag.x * 0.13 + 2.0)) * 0.55 * o;
+        vec2 uv = vUv + wob;
+        float c = iz(uv);
+        float lap = iz(uv + vec2(o.x, 0.0)) + iz(uv - vec2(o.x, 0.0)) + iz(uv + vec2(0.0, o.y)) + iz(uv - vec2(0.0, o.y)) - 4.0 * c;
+        float dg = iz(uv + o) + iz(uv - o) + iz(uv + vec2(o.x, -o.y)) + iz(uv - vec2(o.x, -o.y)) - 4.0 * c;
+        float e = max(abs(lap), 0.5 * abs(dg)) / c;
+        float ink = smoothstep(0.004, 0.012, e);
+        float dist = 1.0 / c;
+        ink *= 1.0 - 0.85 * smoothstep(fade.x, fade.y, dist);
+        gl_FragColor = vec4(mix(col.rgb, inkCol, ink * 0.92), 1.0);
+        #include <colorspace_fragment>
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), inkMat); quad.frustumCulled = false;
+  const qScene = new THREE.Scene(); qScene.add(quad);
+  function render() {
+    if (layersDirty) assignLayers();
+    camera.layers.set(0);
+    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    renderer.setRenderTarget(null); renderer.render(qScene, camera);
+    const bg = scene.background; scene.background = null; renderer.autoClear = false;
+    camera.layers.set(OVER); renderer.render(scene, camera);
+    scene.background = bg; renderer.autoClear = true; camera.layers.set(0);
+  }
+
+  // ---------------------------------------------------------------- loop
+  let raf = 0, active = false, last = 0;
+  const S_DOT = 0.022, S_SEL = 0.05, S_TAG = [0.085, 0.03];
+  const anchor = new THREE.Vector3();
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    if (fly) {
+      const k = Math.min(1, (now - fly.t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      controls.target.lerpVectors(fly.a[0], fly.b[0], e); camera.position.lerpVectors(fly.a[1], fly.b[1], e);
+      if (k >= 1) fly = null;
+    }
+    controls.update();
+    if (now - last > 200) { updateLOD(); last = now; }
+    pumpLOD();
+    const t = controls.target, d = sun.userData.dir || new THREE.Vector3(0, 1, 0), dist = camera.position.distanceTo(t);
+    const ext = Math.max(250, Math.min(1600, dist * 0.9));
+    if (Math.abs(ext - sun.shadow.camera.right) > 20) {
+      Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+    sun.target.position.copy(t); sun.position.copy(t).addScaledVector(d, 3000);
+    anchor.set(t.x, 0, t.z);
+    arc.position.copy(anchor); sunDisc.position.copy(d).multiplyScalar(R_ARC).add(anchor);
+    // markers keep their screen size; stems scale with distance so tags float above the roofs
+    const lift = Math.max(25, dist * 0.09);
+    for (const x of T) { const s = x.state === "off" ? S_DOT * 0.7 : S_DOT; x.dot.scale.set(s, s, 1); }
+    for (const b of [origin, me]) {
+      if (!b.g.visible) continue;
+      b.tag.position.y = lift; b.tag.scale.set(S_TAG[0], S_TAG[1], 1);
+      b.stem.scale.y = lift; b.ring.scale.setScalar(Math.max(1, dist / 400) * (1 + 0.15 * Math.sin(now / 280)));
+    }
+    if (st.sel >= 0) {
+      const p = T[st.sel].dot.position;
+      selSprite.visible = selStem.visible = true;
+      selSprite.position.set(p.x, T[st.sel].y + lift * 0.8, p.z); selSprite.scale.set(S_SEL, S_SEL, 1);
+      selStem.position.set(p.x, T[st.sel].y, p.z); selStem.scale.y = lift * 0.8;
+    } else selSprite.visible = selStem.visible = false;
+    render();
+    opts.onFrame?.();
+  }
+  function resize() {
+    const r = container.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, false);
+    renderer.domElement.style.width = "100%"; renderer.domElement.style.height = "100%";
+    camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
+    const pr = renderer.getPixelRatio();
+    rt.setSize(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
+    inkMat.uniforms.res.value.set(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
+    inkMat.uniforms.px.value = Math.max(1, pr * 0.9);
+  }
+  new ResizeObserver(resize).observe(container);
+
+  return {
+    meta,
+    start() { if (active) return; active = true; resize(); raf = requestAnimationFrame(frame); },
+    stop() { active = false; cancelAnimationFrame(raf); },
+    setDay(date, pct, closed) { st.date = date; st.pct = pct; st.closed = closed; for (const x of T) x.state = ""; applySun(); },
+    setTime(minute) { st.minute = minute; applySun(); },
+    setFilter(ok, thr) { st.ok = ok; st.thr = thr; for (const x of T) x.state = ""; colourTerraces(); },
+    select(i) { st.sel = i; },
+    setRoute,
+    focus, screenOf,
+    setDrag,
+    setOrigin(lon, lat) { place(origin, lon, lat); },
+    setMe(lon, lat) { place(me, lon, lat); },
+    sunInfo: () => sunInfo,
+    lookAtLonLat(lon, lat) { const [x, z] = scenePos(lon, lat); const y = groundAt(x, z); flyTo(new THREE.Vector3(x, y, z), new THREE.Vector3(x - 250, y + 380, z + 450)); },
+    setCamera(i, dx, dy, dz) { const t = T3[i]; const y = T[i].y; controls.target.set(t.c[0], y, t.c[1]); camera.position.set(t.c[0] + dx, y + dy, t.c[1] + dz); fly = null; },
+  };
+}
