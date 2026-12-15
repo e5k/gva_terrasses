@@ -434,6 +434,7 @@ function showMe(lat, lon) {
 }
 
 // ------------------------------------------------------------------ 3D view
+const FULL3D = ["lidar", "full"].includes(new URLSearchParams(location.search).get("style"));
 async function setView(v) {
   if (v === VIEW) return;
   if (v === "3d" && !V3) {
@@ -441,9 +442,11 @@ async function setView(v) {
     try {
       const mod = await import("./view3d.js");
       const seen = {};
+      const folder = FULL3D ? "3d" : "3dlite";   // light drawn model by default, LiDAR mesh with ?style=lidar
       V3 = window.__v3 = await mod.create($("scene3d"), {
+        folder,
         onProgress: (f, got) => { seen[f] = got; const g = Object.values(seen).reduce((a, x) => a + x, 0);
-          $("load3d").textContent = `Chargement du modèle 3D… ${(g / 1e6).toFixed(0)} / 37 Mo`; },
+          $("load3d").textContent = `Chargement du modèle 3D… ${(g / 1e6).toFixed(1)} Mo`; },
         onPick: ({ i, lv95 }) => {
           if (i !== undefined) return select(i, true);
           const [lon, lat] = mod.toWGS(lv95[0], lv95[1]); closePopups(); setOrigin(lat, lon);
@@ -537,6 +540,13 @@ function bind3d() {
     $("drag3d").textContent = rot ? "⟲ Pivoter" : "✥ Déplacer";
     $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer)" : "Glisser = déplacer (clic droit = pivoter)";
     V3?.setDrag(rot ? "rotate" : "pan");
+  });
+  $("model3d").textContent = FULL3D ? "◇ Vue dessinée" : "▦ Relief LiDAR";
+  $("model3d").title = FULL3D ? "Revenir au modèle léger (≈ 4 Mo)" : "Charger le relief LiDAR détaillé (≈ 37 Mo)";
+  $("model3d").addEventListener("click", () => {
+    const u = new URL(location.href);
+    FULL3D ? u.searchParams.delete("style") : u.searchParams.set("style", "lidar");
+    location.href = u.toString();
   });
   let playing = 0;
   $("play").addEventListener("click", () => {

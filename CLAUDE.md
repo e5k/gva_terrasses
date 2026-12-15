@@ -119,3 +119,6 @@ Built end to end on the real sources for the default pilot bbox (58 s on 4 cores
   not by nearest OSM venue (that merged Ottolenghi's year-round terrace into SACHI). The OSM venue is attached only when
   its name matches NOM_CAFE (word overlap or squashed containment: TERRAROSSA = Terra Rossa), or, for unnamed permits,
   when it is within 12 m. "CAFE " prefix of permit names is stripped. 1019 -> 1265 SITG terraces.
+
+## Light 3D model (default)
+The 3D view loads web/data/3dlite by default (SITG building outlines extruded to the LiDAR roof height, touching roofs within 1.5 m merged, 4 m smooth ground, instanced trees, crisp vector edges via three/lines LineSegments2 incl. base edges). The detailed LiDAR mesh (web/data/3d) loads with ?style=lidar, via the HUD button "Relief LiDAR". Built by mesh.export_lite() in build.py. Sun times still come from horizon.bin (full 0.5 m LiDAR).

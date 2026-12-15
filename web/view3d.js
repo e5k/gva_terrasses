@@ -3,6 +3,9 @@
 // Look: faceted toon shading in the e5k palette (deep teal, cream, amber, burnt orange).
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import { LineSegments2 } from "./vendor/three/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "./vendor/three/lines/LineSegmentsGeometry.js";
+import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
 
 const TILE = 250;                       // cells per tile side
@@ -56,9 +59,10 @@ function tagTex(text, bg, fg) {            // label box with a pointer: [ LABEL 
 
 export async function create(container, opts) {
   const { onPick, onProgress } = opts;
+  const DIR = opts.folder || "3d";
   const get = async (f, type) => {
-    const r = await fetch(`data/3d/${f}`);
-    if (!r.ok) throw new Error(`3d/${f}: ${r.status}`);
+    const r = await fetch(`data/${DIR}/${f}`);
+    if (!r.ok) throw new Error(`${DIR}/${f}: ${r.status}`);
     if (type === "json") return r.json();
     const rd = r.body.getReader(), parts = [];
     let got = 0;
@@ -67,11 +71,17 @@ export async function create(container, opts) {
     return buf.buffer;
   };
   const meta = await get("meta.json", "json");
-  const [dsmBuf, clsBuf, T3] = await Promise.all([get("dsm.bin"), get("cls.bin"), get("terraces3d.json", "json")]);
+  const LITE = meta.style === "lite";
+  const [dsmBuf, clsBuf, T3, BL, BR, TR] = await Promise.all([get("dsm.bin"), get("cls.bin"), get("terraces3d.json", "json"),
+    ...(LITE ? [get("blocks.json", "json"), get("bridges.json", "json"), get("trees.json", "json")] : [])]);
   const Z = new Uint16Array(dsmBuf), CL = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
+  const R = meta.res || 1;                 // metres per grid cell (1 m LiDAR surface, 4 m smooth ground in lite)
   const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
   const scenePos = (lon, lat) => { const [e, n] = toLV95(lon, lat); return [e - meta.x0, meta.y0 - n]; };
-  const groundAt = (x, z) => {   // lowest surface around (x,z): ground under trees/awnings
+  const groundAt = LITE ? (x, z) => {    // bilinear on the smooth ground grid
+    const fx = x / R - 0.5, fz = z / R - 0.5, c = Math.floor(fx), r = Math.floor(fz), u = fx - c, v = fz - r;
+    return (hAt(c, r) * (1 - u) + hAt(c + 1, r) * u) * (1 - v) + (hAt(c, r + 1) * (1 - u) + hAt(c + 1, r + 1) * u) * v;
+  } : (x, z) => {   // lowest surface around (x,z): ground under trees/awnings
     let m = Infinity; const c = Math.floor(x), r = Math.floor(z);
     for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) m = Math.min(m, hAt(c + dc, r + dr));
     return m;
@@ -129,12 +139,12 @@ export async function create(container, opts) {
   const ramp = new THREE.DataTexture(new Uint8Array([70, 70, 70, 255, 150, 150, 150, 255, 255, 255, 255, 255]), 3, 1);
   ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
-  mat.flatShading = true;
+  mat.flatShading = !LITE;                 // lite: smooth ground, faceted blocks
   const base = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2),
     new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[0]), gradientMap: ramp }));
   // the infinite ground plane sits below the lowest cell (meta.base = floor of the minimum height): at y=3 it
   // cut through the Rhône downstream of the Seujet dam (water 1-4 m above base) and z-fought with it
-  base.position.set(W / 2, -1.5, H / 2); base.receiveShadow = true; scene.add(base);
+  base.position.set(W * R / 2, -1.5, H * R / 2); base.receiveShadow = true; scene.add(base);
   const idxCache = {};
   function indices(n) {
     if (idxCache[n]) return idxCache[n];
@@ -151,7 +161,7 @@ export async function create(container, opts) {
       const c = Math.min(W - 1, c0 + i * step), r = Math.min(H - 1, r0 + j * step), k = (j * n + i) * 3;
       let h = Z[r * W + c] * sc;
       if (step > 1) for (let dr = 0; dr < step && r + dr < H; dr++) for (let dc = 0; dc < step && c + dc < W; dc++) h = Math.max(h, Z[(r + dr) * W + c + dc] * sc);
-      pos[k] = c + 0.5; pos[k + 1] = h; pos[k + 2] = r + 0.5;
+      pos[k] = (c + 0.5) * R; pos[k + 1] = h; pos[k + 2] = (r + 0.5) * R;
       const cc = CLS[CL[r * W + c]] || CLS[0];
       col[k] = cc[0]; col[k + 1] = cc[1]; col[k + 2] = cc[2];
     }
@@ -167,7 +177,7 @@ export async function create(container, opts) {
   for (let tr = 0; tr * TILE < H - 1; tr++) for (let tc = 0; tc * TILE < W - 1; tc++) {
     const m = new THREE.Mesh(undefined, mat);
     m.castShadow = m.receiveShadow = true;
-    tiles.push({ tc, tr, cx: (tc + 0.5) * TILE, cz: (tr + 0.5) * TILE, lod: 0, geoms: {}, m });
+    tiles.push({ tc, tr, cx: (tc + 0.5) * TILE * R, cz: (tr + 0.5) * TILE * R, lod: 0, geoms: {}, m });
     scene.add(m);
   }
   let lodQueue = [];
@@ -177,7 +187,7 @@ export async function create(container, opts) {
     lodQueue = [];
     for (const x of tiles) {
       const dist = Math.hypot(x.cx - t.x, x.cz - t.z);
-      const want = dist < near ? 1 : dist < mid ? 2 : 4;
+      const want = LITE ? (dist < mid ? 1 : 2) : dist < near ? 1 : dist < mid ? 2 : 4;
       if (want !== x.lod) lodQueue.push([dist, x, want]);
     }
     lodQueue.sort((a, b) => a[0] - b[0]);
@@ -189,6 +199,63 @@ export async function create(container, opts) {
       x.m.geometry = x.geoms[want]; x.lod = want;
       for (const k of [1, 2]) if (k !== want && x.geoms[k] && want > k) { x.geoms[k].dispose(); delete x.geoms[k]; }
     }
+  }
+
+  // ---------------------------------------------------------------- lite: buildings as prisms, bridges, trees
+  const pickExtra = [];
+  // lite: crisp vector edges (roof outlines + wall corners) as screen-space fat lines, drawn into the ink target
+  const edgeMat = new LineMaterial({ color: C.abyss, linewidth: 1.5, transparent: false });
+  if (LITE) {
+    function prisms(list, color) {        // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry
+      const P = [], L = [];
+      const v2 = fl => Array.from({ length: fl.length / 2 }, (_, k) => new THREE.Vector2(fl[2 * k], fl[2 * k + 1]));
+      for (const [b, t, rr] of list) {
+        const outer = v2(rr[0]), holes = rr.slice(1).map(v2);
+        if (THREE.ShapeUtils.isClockWise(outer)) outer.reverse();
+        for (const h of holes) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
+        for (const f of THREE.ShapeUtils.triangulateShape(outer, holes)) {      // roof
+          const all = outer.concat(...holes);
+          for (const i of [f[0], f[2], f[1]]) P.push(all[i].x, t, all[i].y);
+        }
+        for (const ring of [outer, ...holes]) for (let k = 0; k < ring.length; k++) {   // walls
+          const a = ring[k], c = ring[(k + 1) % ring.length];
+          P.push(a.x, b, a.y, c.x, b, c.y, c.x, t, c.y, a.x, b, a.y, c.x, t, c.y, a.x, t, a.y);
+          L.push(a.x, t, a.y, c.x, t, c.y);                                            // roof edge
+          const len = Math.hypot(c.x - a.x, c.y - a.y), ns = Math.max(1, Math.ceil(len / R));   // base edge, on the ground
+          for (let q = 0; q < ns; q++) {
+            const x1 = a.x + (c.x - a.x) * q / ns, z1 = a.y + (c.y - a.y) * q / ns;
+            const x2 = a.x + (c.x - a.x) * (q + 1) / ns, z2 = a.y + (c.y - a.y) * (q + 1) / ns;
+            L.push(x1, Math.min(t, Math.max(b, groundAt(x1, z1)) + 0.2), z1, x2, Math.min(t, Math.max(b, groundAt(x2, z2)) + 0.2), z2);
+          }
+          const p = ring[(k + ring.length - 1) % ring.length];                         // corner if the wall turns
+          const u = Math.atan2(a.y - p.y, a.x - p.x), w = Math.atan2(c.y - a.y, c.x - a.x);
+          const turn = Math.abs(Math.atan2(Math.sin(w - u), Math.cos(w - u)));
+          if (turn > 0.35) L.push(a.x, Math.max(b, groundAt(a.x, a.y)), a.y, a.x, t, a.y);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ color, gradientMap: ramp, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));   // faces back a hair so edges win
+      m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
+      const eg = new LineSegmentsGeometry(); eg.setPositions(L);
+      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+      return m;
+    }
+    prisms(BL, new THREE.Color(...CLS[1]));
+    prisms(BR, new THREE.Color(...CLS[4]));
+    // trees: one low-poly crown per canopy peak (instanced)
+    const n = TR.length / 5;
+    const crown = new THREE.IcosahedronGeometry(1, 1);
+    const tm = new THREE.InstancedMesh(crown, new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[2]), gradientMap: ramp, flatShading: true }), n);
+    const o = new THREE.Object3D();
+    for (let i = 0; i < n; i++) {
+      const [x, z, g0, h, r] = TR.slice(i * 5, i * 5 + 5), ch = Math.max(2, h * 0.6);
+      o.position.set(x, g0 + h - ch / 2, z); o.scale.set(r, ch / 2, r); o.rotation.y = i; o.updateMatrix();
+      tm.setMatrixAt(i, o.matrix);
+    }
+    tm.castShadow = tm.receiveShadow = true; scene.add(tm);
   }
 
   // ---------------------------------------------------------------- terraces: footprint + screen-size marker
@@ -357,7 +424,7 @@ export async function create(container, opts) {
     if (best >= 0) return onPick?.({ i: best });
     const hit = ray.intersectObjects(T.filter(t => t.foot.visible).map(t => t.foot))[0];
     if (hit) return onPick?.({ i: hit.object.userData.i });
-    const g = ray.intersectObjects(tiles.map(t => t.m))[0];
+    const g = ray.intersectObjects([...tiles.map(t => t.m), ...pickExtra])[0];
     if (g) onPick?.({ lv95: [meta.x0 + g.point.x, meta.y0 - g.point.z] });
   });
   const pv = new THREE.Vector3();
@@ -380,7 +447,7 @@ export async function create(container, opts) {
     flyTo(new THREE.Vector3(t.c[0], y, t.c[1]), new THREE.Vector3(t.c[0] + dir.x * dist * 0.75, y + dist * 0.65, t.c[1] + dir.z * dist * 0.75));
   }
   {
-    const cx = W / 2, cz = H / 2, y = hAt(cx, cz);
+    const cx = W * R / 2, cz = H * R / 2, y = groundAt(cx, cz);
     controls.target.set(cx, y, cz);
     camera.position.set(cx - 500, y + 650, cz + 900);
   }
@@ -401,17 +468,17 @@ export async function create(container, opts) {
   const inkMat = new THREE.ShaderMaterial({
     uniforms: { tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new THREE.Vector2(1, 1) },
       near: { value: camera.near }, far: { value: camera.far }, inkCol: { value: new THREE.Color(C.abyss) },
-      px: { value: 1 }, fade: { value: new THREE.Vector2(1500, 6000) } },
+      px: { value: 1 }, wobble: { value: LITE ? 0 : 0.55 }, fade: { value: new THREE.Vector2(1500, 6000) } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
     fragmentShader: `
       #include <packing>
-      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px; uniform vec3 inkCol;
+      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px, wobble; uniform vec3 inkCol;
       varying vec2 vUv;
       float iz(vec2 uv) { return 1.0 / -perspectiveDepthToViewZ(texture2D(tDep, uv).x, near, far); }
       void main() {
         vec4 col = texture2D(tCol, vUv);
         vec2 frag = vUv * res, o = px / res;
-        vec2 wob = vec2(sin(frag.y * 0.05 + 1.3) + 0.5 * sin(frag.y * 0.17), cos(frag.x * 0.045) + 0.5 * sin(frag.x * 0.13 + 2.0)) * 0.55 * o;
+        vec2 wob = vec2(sin(frag.y * 0.05 + 1.3) + 0.5 * sin(frag.y * 0.17), cos(frag.x * 0.045) + 0.5 * sin(frag.x * 0.13 + 2.0)) * wobble * o;
         vec2 uv = vUv + wob;
         float c = iz(uv);
         float lap = iz(uv + vec2(o.x, 0.0)) + iz(uv - vec2(o.x, 0.0)) + iz(uv + vec2(0.0, o.y)) + iz(uv - vec2(0.0, o.y)) - 4.0 * c;
@@ -485,6 +552,7 @@ export async function create(container, opts) {
     const pr = renderer.getPixelRatio();
     rt.setSize(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
     inkMat.uniforms.res.value.set(Math.max(1, r.width * pr), Math.max(1, r.height * pr));
+    edgeMat.resolution.set(Math.max(1, r.width * pr), Math.max(1, r.height * pr)); edgeMat.linewidth = 1.5 * pr;
     inkMat.uniforms.px.value = Math.max(1, pr * 0.9);
   }
   new ResizeObserver(resize).observe(container);

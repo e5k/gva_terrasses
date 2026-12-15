@@ -188,6 +188,7 @@ def main():
         cover = RAW / "sitg_cover.json"
         mesh.export(cfg, dsm, dtm, far, bpolys, load_json(cover) if cover.exists() else None)
         mesh.export_terraces(terrs, dtm)
+        mesh.export_lite(cfg, dsm, dtm, bpolys, load_json(cover) if cover.exists() else None)
         meta["has_3d"] = True
     dump_json(meta, WEB_DATA / "meta.json")
     log(f"wrote {len(out)} terraces, {len(px)} points to {WEB_DATA}  ({time.time() - t0:.0f}s total)")
