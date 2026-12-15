@@ -116,12 +116,6 @@ function setOrigin(lat, lon) {
 async function onDate() {
   SUN = E.sunTable(D.terr, D.hz, D.meta.az_min, D.meta.az_max, S.date);
   if (V3) V3.setDay(S.date, SUN.pct, SUN.closed);
-  // terraces with no part open on this date (summer-only, out of season) disappear everywhere
-  D.terr.forEach((t, i) => {
-    const on = !SUN.closed[i];
-    if (on !== layer.hasLayer(t._dot)) { if (on) { t._poly.addTo(layer); t._dot.addTo(layer); } else { layer.removeLayer(t._poly); layer.removeLayer(t._dot); } }
-  });
-  if (S.sel >= 0 && SUN.closed[S.sel]) { closePopups(); S.sel = -1; S.popup = -1; V3?.select(-1); }
   D.day = await dayFor(S.date);
   HOURS = D.terr.map(t => openIntervals(t.hours, S.date));
   CLOUD = null;
@@ -160,7 +154,8 @@ function evaluate() {
       const sec = TT[m][i];
       if (!isFinite(sec)) continue;
       const arr = S.dep + sec / 60;
-      const h = SUN.closed[i] ? { open: false, close: Math.ceil(arr), season: true } : closeAt(i, Math.ceil(arr));
+      // summer-only terraces out of season stay listed (a few chairs are often still out), with a note
+      const h = { ...closeAt(i, Math.ceil(arr)), season: SUN.closed[i] };
       const sun = E.sunAfter(SUN.pct, i, arr, S.thr, h.open === false ? Math.ceil(arr) : h.close);
       r.by[m] = { sec, arr, open: h.open, close: h.close, season: !!h.season, ...sun };
     }
@@ -172,7 +167,7 @@ function evaluate() {
     }
     r.best = best;
     const t0 = D.terr[i];
-    r.ok = !SUN.closed[i] && !!best && best.cont >= S.minS && (S.minS > 0 || true) && S.kinds.has(t0.kind) &&
+    r.ok = !!best && best.cont >= S.minS && (S.minS > 0 || true) && S.kinds.has(t0.kind) &&
       !(S.openOnly && best.open === false);
     return r;
   });
@@ -198,9 +193,9 @@ function sunGradient(i, from = 360, to = 1320) {
 }
 const pos = (m, from = 360, to = 1320) => Math.max(0, Math.min(100, (m - from) / (to - from) * 100)).toFixed(1);
 
+const WINTER = "Normalement pas de terrasse en hiver, mais essayez toujours !";
 function sunText(x) {
   if (!x) return "Hors de portée";
-  if (x.season) return "Terrasse d'été, fermée en cette saison";
   if (x.open === false) return "Fermé à l'arrivée";
   if (x.sunnyNow) return `Soleil <b>${E.fmtDur(x.cont)}</b> après l'arrivée${x.shadeAt < 1440 ? ` · ombre à ${E.fmtMin(x.shadeAt)}` : ""}`;
   if (x.returns !== null) return `Ombre à l'arrivée · soleil à <b>${E.fmtMin(x.returns)}</b>`;
@@ -212,13 +207,12 @@ function render() {
   const key = S.sort === "time" ? (a, b) => a.best.sec - b.best.sec : (a, b) => b.best.cont - a.best.cont || a.best.sec - b.best.sec;
   shown.sort(key);
   const pinned = S.sel >= 0 && !RES[S.sel].ok && RES[S.sel].best ? [RES[S.sel]] : [];
-  const nOpen = D.terr.length - SUN.closed.reduce((a, c) => a + (c ? 1 : 0), 0);
-  $("count").textContent = `${shown.length} sur ${nOpen} terrasses ouvertes`;
+  $("count").textContent = `${shown.length} terrasse${shown.length === 1 ? "" : "s"} sur ${D.terr.length}`;
   $("list").innerHTML = [...pinned, ...shown.slice(0, 150)].map(r => {
     const t = D.terr[r.i], b = r.best;
     return `<li data-i="${r.i}" tabindex="0" class="${r.i === S.sel ? "sel" : ""}">${r.ok ? "" : `<span class="pinned">Sélection, hors de vos filtres</span>`}
       <div class="name"><span>${esc(t.name)}</span><span class="k">${KIND[t.kind] || ""}</span></div>
-      <div class="sunline ${b.sunnyNow ? "yes" : ""}">${sunText(b)}</div>
+      <div class="sunline ${b.sunnyNow ? "yes" : ""}">${sunText(b)}</div>${SUN.closed[r.i] ? `<div class="winter">${WINTER}</div>` : ""}
       <div class="bar" style="background:${sunGradient(r.i)}"><i style="left:${pos(S.dep)}%"></i><i class="arr" style="left:${pos(b.arr)}%"></i></div>
       <div class="meta"><span>${MODE[b.m]} <b>${Math.round(b.sec / 60)} min</b></span><span>arrivée ${E.fmtMin(b.arr)}</span>${t.footprint === "approx" ? "<span>emprise estimée</span>" : ""}</div>
     </li>`;
@@ -253,9 +247,9 @@ function popupHTML(i) {
   return `<button class="x" data-act="close" aria-label="Fermer">×</button>
     <h3>${esc(t.name)}</h3>
     <div class="meta"><span>${KIND[t.kind] || ""}</span><span>${t.area} m²</span>${SUN.closed[i] ? "<span>hors saison</span>" : ""}</div>
-    <div class="popsun">${SUN.closed[i] && t.season ? `Terrasse d'été, fermée aujourd'hui · ouverte du ${fmtMD(t.season[0])} au ${fmtMD(t.season[1])}` : b ? sunText(b) : "Hors de portée"}</div>
+    <div class="popsun">${b ? sunText(b) : "Hors de portée"}</div>${SUN.closed[i] ? `<div class="winter">${WINTER}${t.season ? ` <span>(terrasse d'été du ${fmtMD(t.season[0])} au ${fmtMD(t.season[1])})</span>` : ""}</div>` : ""}
     <div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${b ? `<i class="arr" style="left:${pos(b.arr)}%"></i>` : ""}</div>
-    <div class="meta small"><span>Maintenant ${pctNow} % au soleil${SUN.closed[i] ? " (emplacement)" : ""}</span>${b ? `<span>${MODE[b.m || "walk"]} <b>${Math.round(b.sec / 60)} min</b></span>` : ""}${t.hours ? `<span>${esc(t.hours)}</span>` : ""}</div>
+    <div class="meta small"><span>Maintenant ${pctNow} % au soleil</span>${b ? `<span>${MODE[b.m || "walk"]} <b>${Math.round(b.sec / 60)} min</b></span>` : ""}${t.hours ? `<span>${esc(t.hours)}</span>` : ""}</div>
     <div class="popbtns"><button class="btn" data-act="more">Détails</button><button class="btn ghost" data-act="${VIEW === "3d" ? "2d" : "3d"}">${VIEW === "3d" ? "Voir sur la carte" : "Voir en 3D"}</button></div>`;
 }
 function popupAction(act, i) {
@@ -516,7 +510,20 @@ function syncHud() {
   if (S.popup >= 0 && !$("pop3d").hidden) $("pop3d").innerHTML = popupHTML(S.popup);
 }
 
+function bindFull() {          // mobile: map / 3D full screen (the panel is stacked under the stage there)
+  const b = document.createElement("button");
+  b.id = "fullbtn"; b.className = "chip"; b.type = "button";
+  const set = on => {
+    document.body.classList.toggle("full", on);
+    b.textContent = on ? "✕ Réduire" : "⛶ Plein écran"; b.setAttribute("aria-pressed", on);
+    setTimeout(() => { map?.invalidateSize(); if (S.popup >= 0 && VIEW === "2d") select(S.popup); }, 50);
+  };
+  b.addEventListener("click", () => set(!document.body.classList.contains("full")));
+  $("stage").appendChild(b); set(false);
+}
+
 function bind3d() {
+  bindFull();
   $("viewtoggle").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) setView(b.dataset.v); });
   $("pop3d").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) popupAction(b.dataset.act, S.sel); });
   let tm = 0;

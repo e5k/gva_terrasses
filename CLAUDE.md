@@ -112,3 +112,6 @@ Built end to end on the real sources for the default pilot bbox (58 s on 4 cores
   got 83-88° horizons in every direction (shade all day). Points with DSM > 4 m above ground at the point and within 2 m of
   a building outline now ignore DSM cells within 1.6 m when tracing the horizon (`skip` in horizon._near). ~6000 of 16062
   points were affected; sunny terraces at 13:00 on 21 June went from 359 to 483.
+- Seb (2026-12-15 evening): summer-only terraces stay visible out of season with the note "Normalement pas de terrasse en
+  hiver, mais essayez toujours !" (list + popup), sun computed on their summer footprint. Mobile: "Plein écran" button
+  (body.full) hides the panel and gives the stage 100dvh.

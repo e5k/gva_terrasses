@@ -330,9 +330,7 @@ export async function create(container, opts) {
     if (!st.pct) return;
     const m = Math.min(1439, Math.round(st.minute));
     for (let i = 0; i < T.length; i++) {
-      const s = st.closed?.[i] || (st.ok && !st.ok[i]) ? "off" : st.pct[i * 1440 + m] >= st.thr ? "sun" : "shade";
-      const vis = !st.closed?.[i];      // out of season: hidden altogether
-      T[i].foot.visible = T[i].dot.visible = vis;
+      const s = st.ok && !st.ok[i] ? "off" : st.pct[i * 1440 + m] >= st.thr ? "sun" : "shade";
       if (s === T[i].state) continue;
       T[i].state = s; T[i].foot.material = fMat[s]; T[i].dot.material = sMat[s];
     }

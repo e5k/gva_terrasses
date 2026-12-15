@@ -129,3 +129,13 @@ footer a,#detail a{color:inherit}
   .hudtime{min-width:0}
   #sun3d{font-size:9px}
 }
+#fullbtn{display:none;position:absolute;z-index:1002;top:14px;right:10px}
+@media (max-width:760px){
+  #fullbtn{display:block}
+  .seg.viewtoggle{left:10px;transform:none}
+  body.full{grid-template-rows:100dvh}
+  body.full #panel{display:none}
+  body.full #stage{height:100dvh}
+}
+.winter{margin:4px 0 2px;padding:4px 8px;border-left:3px solid var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent);font-size:13px;font-weight:600}
+.winter span{font-weight:400;color:var(--muted)}
