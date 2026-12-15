@@ -123,3 +123,9 @@ footer a,#detail a{color:inherit}
 .byline a{color:inherit;text-decoration:none}.byline a:hover{color:var(--amber)}
 .byline svg{width:15px;height:15px;display:block}
 .byline span{margin-left:auto}
+/* narrow screens: the HUD scrubber is short, keep only three time labels */
+@media (max-width:600px){
+  .hud .axis span:nth-child(2),.hud .axis span:nth-child(4){display:none}
+  .hudtime{min-width:0}
+  #sun3d{font-size:9px}
+}

@@ -108,3 +108,7 @@ Built end to end on the real sources for the default pilot bbox (58 s on 4 cores
 - Building mask (2026-12-15): SITG CAD_BATIMENT_HORSOL outlines (in sitg_cover.json "building") + OSM, raised cells within
   2 m of either are building; remaining raised patches that are smooth (3x3 range < 0.35 m) and >= 25 m² are building too.
   SITG's spatial index sometimes errors (ORA-29902): `_sitg_polys` then falls back to a COMMUNE IN (...) query and clips locally.
+- Overhang fix (2026-12-15): a 2.5D DSM can't represent eaves, so points along a façade sat "inside" the roof column and
+  got 83-88° horizons in every direction (shade all day). Points with DSM > 4 m above ground at the point and within 2 m of
+  a building outline now ignore DSM cells within 1.6 m when tracing the horizon (`skip` in horizon._near). ~6000 of 16062
+  points were affected; sunny terraces at 13:00 on 21 June went from 359 to 483.

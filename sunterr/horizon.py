@@ -18,7 +18,7 @@ REFRACTION_K = 0.13
 
 
 @njit(parallel=True, fastmath=True, cache=True)
-def _near(px, py, pz, dsm, x0, y0, res, az, R, zmax, out):
+def _near(px, py, pz, skip, dsm, x0, y0, res, az, R, zmax, out):
     H, W = dsm.shape
     for i in prange(px.shape[0]):
         for a in range(az.shape[0]):
@@ -32,6 +32,8 @@ def _near(px, py, pz, dsm, x0, y0, res, az, R, zmax, out):
                 if c < 0 or r < 0 or c >= W or r >= H:
                     break
                 h = dsm[r, c]
+                if d <= skip[i] and h - pz[i] > 2.0:
+                    h = np.nan    # roof edge right above the point (2.5D overhang): rays pass under it
                 if h == h:
                     t = (h - pz[i]) / d
                     if t > best:
@@ -100,14 +102,20 @@ def sample_points(poly, spacing, max_pts, obstacles=None, seed=0):
     return X, Y
 
 
-def compute(px, py, pz, cx, cy, cz, owner, dsm, far, cfg):
-    """Return uint8 array (n_points, n_az): horizon angle in half-degrees (0..180)."""
+def compute(px, py, pz, cx, cy, cz, owner, dsm, far, cfg, skip=None):
+    """Return uint8 array (n_points, n_az): horizon angle in half-degrees (0..180).
+
+    skip: per point, horizontal distance (m) within which high DSM cells are ignored. A 2.5D DSM
+    can't represent overhangs: a terrace strip under the eaves of a 20 m façade sits "inside" the
+    roof column and would be in shade all day, although any sun below ~80° passes under the eave."""
     az = np.arange(cfg.az_min, cfg.az_max + 1, dtype=np.float64)
     n = len(px)
     near = np.empty((n, len(az)), np.float64)
     zmax = float(np.nanmax(dsm.a))
     log(f"horizon: {n} points x {len(az)} azimuths (near field, R={cfg.near_radius:.0f} m) ...")
-    _near(px.astype(np.float64), py.astype(np.float64), pz.astype(np.float64),
+    if skip is None:
+        skip = np.zeros(n)
+    _near(px.astype(np.float64), py.astype(np.float64), pz.astype(np.float64), skip.astype(np.float64),
           dsm.a, dsm.x0, dsm.y0, dsm.res, az, cfg.near_radius, zmax, near)
     tan = near
     if far is not None:

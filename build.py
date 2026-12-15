@@ -126,7 +126,19 @@ def main():
     # ------------------------------------------------------------------ 5. horizons
     log("5/6 horizon profiles")
     th = time.time()
-    hq = horizon.compute(px, py, pz, cx, cy, cz, own, dsm, far, cfg)
+    # points under a high roof edge (DSM > 4 m above the ground at the point itself): eaves and
+    # overhangs of the façade they lean against, not a ceiling at head height
+    # (only next to a building outline: under a tree crown the shade is real)
+    over = dsm.sample(px, py) - ground
+    import shapely
+    from sunterr.mesh import _polys
+    cov = RAW / "sitg_cover.json"
+    allb = list(bpolys) + (_polys(load_json(cov).get("building")) if cov.exists() else [])
+    nearb = shapely.unary_union([b.buffer(2.0) for b in shapely.STRtree(allb).geometries.take(
+        shapely.STRtree(allb).query(shapely.box(px.min() - 5, py.min() - 5, px.max() + 5, py.max() + 5)))])
+    skip = np.where((over > 4.0) & shapely.contains_xy(nearb, px, py), 1.6, 0.0)
+    log(f"   {int((skip > 0).sum())} points under a roof edge")
+    hq = horizon.compute(px, py, pz, cx, cy, cz, own, dsm, far, cfg, skip)
     log(f"   done in {time.time() - th:.0f}s")
 
     # ------------------------------------------------------------------ 6. transit + export
