@@ -147,3 +147,7 @@ footer a,#detail a{color:inherit}
 #credits{font:9px/1.7 var(--mono);letter-spacing:.075em;text-transform:uppercase}
 #credits a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 #credits a:hover{color:var(--accent)}
+/* the time/sun readout keeps one width, so the scrubber beside it never resizes as the text changes */
+.hudtime{flex:0 0 172px;width:172px;min-width:0;overflow:hidden;font-variant-numeric:tabular-nums}
+#sun3d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:600px){.hudtime{flex-basis:136px;width:136px}}
