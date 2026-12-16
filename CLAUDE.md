@@ -123,3 +123,10 @@ Built end to end on the real sources for the default pilot bbox (58 s on 4 cores
 ## Light 3D model (default)
 The 3D view loads web/data/3dlite by default (SITG building outlines extruded to the LiDAR roof height, touching roofs within 1.5 m merged, 4 m smooth ground, instanced trees, crisp vector edges via three/lines LineSegments2 incl. base edges). The detailed LiDAR mesh (web/data/3d) loads with ?style=lidar, via the HUD button "Relief LiDAR". Built by mesh.export_lite() in build.py. Sun times still come from horizon.bin (full 0.5 m LiDAR).
 Model switch (Relief LiDAR / Vue dessinée) swaps the 3D view in place (view3d dispose/getCam/setCam) and keeps date, time, filters, selection and camera. Café dots sit on thin stalks coloured by state and fade as a whole when the scene depth at their centre is in front of them. Lines thin out with camera distance. On touch screens the whole HUD time strip follows the finger. Data credits use the mono kicker style with links to each dataset.
+
+## Roof eaves in the horizon (2026-12-16)
+A 2.5D DSM fills the space under roof eaves down to the ground. Terraces flush against a façade sit in that
+strip, so a low sun running along the façade was blocked for tens of metres (rue de Vermont: Baratin/Sublime
+showed shade at 13:47 on 16 Dec, but were in the sun). build.py now lowers DSM cells within 1.5 m outside the
+cadastral + OSM outlines that stand > 4 m above the DTM to the ground, for the horizon computation only.
+Effect: 10–55 % more terraces sunny depending on date/time; Vermont cafés match observations to ~5 min.

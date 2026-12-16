@@ -138,7 +138,24 @@ def main():
         shapely.STRtree(allb).query(shapely.box(px.min() - 5, py.min() - 5, px.max() + 5, py.max() + 5)))])
     skip = np.where((over > 4.0) & shapely.contains_xy(nearb, px, py), 1.6, 0.0)
     log(f"   {int((skip > 0).sum())} points under a roof edge")
-    hq = horizon.compute(px, py, pz, cx, cy, cz, own, dsm, far, cfg, skip)
+    # roof eaves: a 2.5D DSM fills the space under an overhang down to the ground, so a low sun that runs
+    # along a façade (rays parallel to it, inside the eave strip) was blocked for tens of metres. Cells
+    # just outside the cadastral outlines (<= 1.5 m) that stand > 4 m above the ground are thin eaves,
+    # not walls: for the horizon they are lowered to the ground. Walls and roofs inside outlines stay.
+    from rasterio.features import rasterize as _rz
+    from rasterio.transform import from_origin as _fo
+    solid = shapely.unary_union([shapely.make_valid(b) for b in allb])
+    tf = _fo(dsm.x0, dsm.y0, dsm.res, dsm.res)
+    inside = _rz([(solid, 1)], out_shape=dsm.a.shape, transform=tf, fill=0, dtype="uint8") == 1
+    near_ = _rz([(solid.buffer(1.5), 1)], out_shape=dsm.a.shape, transform=tf, fill=0, dtype="uint8") == 1
+    rr, cc = np.nonzero(near_ & ~inside)
+    gx, gy = dsm.x0 + (cc + 0.5) * dsm.res, dsm.y0 - (rr + 0.5) * dsm.res
+    gz = dtm.sample(gx, gy)
+    eave = np.isfinite(gz) & (dsm.a[rr, cc] - gz > 4.0)
+    a_h = dsm.a.copy(); a_h[rr[eave], cc[eave]] = gz[eave]
+    dsm_h = rasters.Grid(a_h, dsm.x0, dsm.y0, dsm.res)
+    log(f"   {int(eave.sum())} eave cells lowered for the horizon")
+    hq = horizon.compute(px, py, pz, cx, cy, cz, own, dsm_h, far, cfg, skip)
     log(f"   done in {time.time() - th:.0f}s")
 
     # ------------------------------------------------------------------ 6. transit + export
