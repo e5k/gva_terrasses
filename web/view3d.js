@@ -320,10 +320,11 @@ export async function create(container, opts) {
     g.lineWidth = w * 0.06; g.strokeStyle = "#f9f9f9"; g.stroke();
   });
   const selSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: selTex, sizeAttenuation: false, depthTest: false }));
-  selSprite.renderOrder = 12; selSprite.visible = false; scene.add(selSprite);
+  selSprite.renderOrder = 12; selSprite.visible = false;   // only its material is used, on the selected dot itself
+  const SEL_COL = new THREE.Color(C.orange); let shownSel = -1;
   const selStem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]),
     new THREE.LineBasicMaterial({ color: C.orange, depthTest: false }));
-  selStem.renderOrder = 11; selStem.visible = false; scene.add(selStem);
+  selStem.renderOrder = 11; selStem.visible = false;
 
   // departure ("DÉPART") and GPS ("VOUS") markers: labelled tags on a stem, plus a ground ring
   function marker(text, bg, fg) {
@@ -470,7 +471,7 @@ export async function create(container, opts) {
   });
   const pv = new THREE.Vector3();
   function screenOf(i) {
-    pv.copy(st.sel === i ? selSprite.position : T[i].dot.position).project(camera);
+    pv.copy(T[i].dot.position).project(camera);
     if (pv.z > 1) return null;
     const r = renderer.domElement.getBoundingClientRect();
     return [(pv.x + 1) / 2 * r.width, (1 - pv.y) / 2 * r.height - 16];
@@ -577,18 +578,24 @@ export async function create(container, opts) {
     // markers keep their screen size; stems scale with distance so tags float above the roofs
     const lift = Math.max(25, dist * 0.09);
     for (const x of T) { const s = x.state === "off" ? S_DOT * 0.7 : S_DOT; x.dot.scale.set(s, s, 1); }
-    placeStalks(Math.max(22, dist * 0.045));
+    const h0 = Math.max(22, dist * 0.045);
+    placeStalks(h0, shownSel !== st.sel);
     for (const b of [origin, me]) {
       if (!b.g.visible) continue;
       b.tag.position.y = lift; b.tag.scale.set(S_TAG[0], S_TAG[1], 1);
       b.stem.scale.y = lift; b.ring.scale.setScalar(Math.max(1, dist / 400) * (1 + 0.15 * Math.sin(now / 280)));
     }
+    // the selected café's own dot rises on a taller orange stalk and takes the selection look (no second pin)
+    if (shownSel >= 0 && shownSel !== st.sel && T[shownSel]) { T[shownSel].dot.material = sMat[T[shownSel].state]; colourStalk(shownSel); }
+    shownSel = st.sel;
     if (st.sel >= 0) {
-      const p = T[st.sel].dot.position;
-      selSprite.visible = selStem.visible = true;
-      selSprite.position.set(p.x, Math.max(p.y, T[st.sel].y + lift * 0.8), p.z); selSprite.scale.set(S_SEL, S_SEL, 1);
-      selStem.position.set(p.x, T[st.sel].y, p.z); selStem.scale.y = lift * 0.8;
-    } else selSprite.visible = selStem.visible = false;
+      const x = T[st.sel], p = x.dot.position;
+      p.y = x.y + Math.max(h0 * 1.6, lift * 0.8);
+      x.dot.material = selSprite.material; x.dot.scale.set(S_SEL, S_SEL, 1);
+      stalkPos.set([p.x, x.y + 0.3, p.z, p.x, p.y, p.z], st.sel * 6);
+      stalkCol.set([SEL_COL.r, SEL_COL.g, SEL_COL.b, SEL_COL.r, SEL_COL.g, SEL_COL.b], st.sel * 6);
+      stalkGeo.attributes.position.needsUpdate = stalkGeo.attributes.color.needsUpdate = true;
+    }
     render();
     opts.onFrame?.();
   }
