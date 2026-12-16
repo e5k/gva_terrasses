@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;
+:root{color-scheme:dark;   /* always the dark theme (light-dark() below picks the dark values); it used to follow the OS setting */
   /* palette of e5k.github.io: deep teal, cream, amber, burnt orange */
   --abyss:#031f29;--cream:#f5e9cf;--amber:#edb957;--orange:#b84e25;--teal:#266c6a;--steel:#406891;
   --bg:light-dark(#f9f9f9,#031f29);--ink:light-dark(#202525,#f5e9cf);--muted:light-dark(#505f64,#b2c5c7);
