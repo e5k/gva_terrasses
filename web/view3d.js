@@ -725,6 +725,12 @@ export async function create(container, opts) {
     // mini-game hook (santa.js): fn(now) runs each frame instead of the orbit controls; null gives them back
     setGame(fn) {
       game = fn; controls.enabled = !fn; fly = null; keys.clear();
+      // the game is full screen and wants a steady frame rate: render at 1 device pixel (it is 8-bit anyway)
+      // with a lighter shadow map; both come back when it ends
+      renderer.setPixelRatio(fn ? 1 : Math.min(devicePixelRatio, 2));
+      const ms = fn ? 2048 : 4096;
+      if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+      resize();
       tGroup.visible = stalks.visible = selStem.visible = !fn; layersDirty = true;
       for (const b of [origin, me]) { if (fn) { b.wasVisible = b.g.visible; b.g.visible = false; } else if (b.wasVisible) b.g.visible = true; }
     },

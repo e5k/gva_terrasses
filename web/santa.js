@@ -70,7 +70,7 @@ export function startSanta(V3, app) {
   const HIT_PTS = [new THREE.Vector3(0, 4, 0), new THREE.Vector3(0, 3, 15)];   // sleigh, reindeer (local, before scale)
 
   // ---------------------------------------------------------------- particles (snow puffs, smoke, fireworks)
-  const NP = 3000, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), P = [];
+  const NP = 1500, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), P = [];
   const pGeo = new THREE.BufferGeometry();
   pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
   const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 5 * Math.min(2, devicePixelRatio), sizeAttenuation: false,
@@ -84,7 +84,7 @@ export function startSanta(V3, app) {
     const cols = [PAL.amber, PAL.cream, 0xff6a3a, 0x58c8c0, 0xffd27a];
     for (let s = 0; s < 3; s++) {
       const c = cols[(Math.random() * cols.length) | 0], o = pos.clone().add(sphereDir().multiplyScalar(s ? 25 : 0));
-      for (let k = 0; k < 260; k++) emit(o, sphereDir().multiplyScalar(rnd(45, 70)), c, rnd(1.6, 2.6), 9, 0.9);
+      for (let k = 0; k < 150; k++) emit(o, sphereDir().multiplyScalar(rnd(45, 70)), c, rnd(1.6, 2.6), 9, 0.9);
     }
     sfx.boom();
   }
@@ -351,7 +351,7 @@ export function startSanta(V3, app) {
       // arrows: slow at first for fine aiming, faster the longer they are held; Shift keeps it slow
       if (KEYS.size && mode === "play") {
         KEYS.held = (KEYS.held || 0) + dt;
-        const v = KEYS.fine ? 0.18 : Math.min(1.5, 0.35 + KEYS.held * 1.6);   // rad/s
+        const v = KEYS.fine ? 0.2 : Math.min(1.6, 0.6 + KEYS.held * 2.2);   // rad/s
         yaw += ((KEYS.has("ArrowRight") ? 1 : 0) - (KEYS.has("ArrowLeft") ? 1 : 0)) * v * dt;
         pitch = Math.max(-1.2, Math.min(1.35, pitch + ((KEYS.has("ArrowUp") ? 1 : 0) - (KEYS.has("ArrowDown") ? 1 : 0)) * v * 0.7 * dt));
       } else KEYS.held = 0;
