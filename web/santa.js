@@ -132,7 +132,10 @@ export function startSanta(V3, app) {
     hit() { for (let k = 0; k < 3; k++) { tone(150, 0.2, 0.35, "sawtooth", k * 0.24, 0, 120); tone(300, 0.2, 0.12, "triangle", k * 0.24, 0, 240); } },
     rocket() { noise(0.9, 400, 3000, 0.7, 0.4); },
     boom() { noise(1.2, 1200, 60, 0.6, 0.9, "lowpass"); for (let k = 0; k < 14; k++) setTimeout(() => noise(0.05, 4000, 2000, 2, 0.25), 300 + Math.random() * 900); },
-    ding() { tone(1318, 0.4, 0.25, "triangle"); tone(1760, 0.5, 0.2, "triangle", 0.12); },
+    fanfare() {   // chiptune "power-up": rising square arpeggio, then a held chord
+      [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, k) => tone(f, 0.11, 0.18, "square", k * 0.075));
+      for (const f of [1047, 1319, 1568]) tone(f, 0.55, 0.1, "square", 0.55);
+    },
   };
 
   // ---------------------------------------------------------------- overlay
@@ -148,7 +151,8 @@ export function startSanta(V3, app) {
     <div class="sbtnbar"><button class="chip smute" type="button"></button><button class="chip squit" type="button">✕ Quitter</button></div>
     <div class="scross"></div>
     <div class="sarrow" hidden>➤</div>
-    <div class="stoast hud" hidden></div>
+    <div class="sbanner" hidden></div>
+    <div class="spops"></div>
     <div class="scard hud"></div>`;
   stage.appendChild(el);
   document.body.classList.add("santa-on");
@@ -174,10 +178,19 @@ export function startSanta(V3, app) {
     else if (b.dataset.a === "resume") resume();
     else if (b.dataset.a === "quit") stop();
   });
+  // big arcade banner across the screen, and little "+100" pops next to the crosshair
   let toastT = 0;
-  function toast(html, ms = 4200) {
-    const t = q(".stoast"); t.innerHTML = html; t.hidden = false;
+  function banner(big, small = "", ms = 2200, cls = "") {
+    const t = q(".sbanner");
+    t.className = `sbanner ${cls}`; t.innerHTML = `<b>${big}</b>${small ? `<span>${small}</span>` : ""}`;
+    t.hidden = false; void t.offsetWidth; t.classList.add("go");
     clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
+  }
+  const WORDS = ["PAF !", "SPLASH !", "TOUCHÉ !", "POUF !", "SCHPLOUF !", "BIM !"];
+  function pop(text, cls = "") {
+    const d = document.createElement("div"); d.className = `spop ${cls}`; d.textContent = text;
+    d.style.setProperty("--dx", `${rnd(-60, 60)}px`);
+    q(".spops").appendChild(d); setTimeout(() => d.remove(), 1100);
   }
 
   // ---------------------------------------------------------------- game state
@@ -234,8 +247,16 @@ export function startSanta(V3, app) {
   function removeBall(k) { const b = balls[k]; scene.remove(b.m); balls.splice(k, 1); }
   function scoreHit(where, rocket) {
     score += rocket ? 3 : 1; wobble = 1;
-    if (rocket) firework(where);
-    else { puff(where, 70, 0xf9f9f9, 26); streak++; if (streak >= 3) { streak = 0; rocketReady = true; toast("🎆 <b>3 touches !</b> Le prochain tir est une fusée.", 2600); } }
+    if (rocket) { firework(where); banner("BOOM !", "+300 · JOYEUX NOËL", 1800, "boom"); }
+    else {
+      puff(where, 70, 0xf9f9f9, 26); streak++;
+      pop(`+100 ${WORDS[(Math.random() * WORDS.length) | 0]}`);
+      if (streak >= 3) {
+        streak = 0; rocketReady = true;
+        banner("FUSÉE PRÊTE !", coarse ? "TOUCHEZ POUR LA LANCER" : "ESPACE POUR LA LANCER", 2400, "rocket");
+        setTimeout(() => sfx.fanfare(), 250);
+      }
+    }
     sfx.hit(); hud();
   }
   function miss(where) { if (where) { puff(where, 24, 0xdfe8ea, 10); sfx.splat(); } }   // misses don't reset the rocket counter: any 3 hits earn one
