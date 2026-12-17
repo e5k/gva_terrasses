@@ -102,10 +102,11 @@ export async function create(container, opts) {
   controls.minDistance = 30; controls.maxDistance = 4000;
   controls.screenSpacePanning = false;     // pan slides along the ground
   controls.zoomToCursor = true;
-  // keyboard: WASD (or ↑/↓) moves over the ground relative to the view heading, ←/→ orbit around the target.
+  // keyboard: WASD moves over the ground relative to the view heading, ←/→ orbit around the target, ↑/↓ tilt
+  // (↑ looks up towards the horizon, ↓ looks down onto the map), within the orbit limits.
   // e.code = physical key, so it is the same WASD block on QWERTZ/AZERTY. Shift = faster.
   const keys = new Set();
-  const KEYMAP = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", KeyD: "r", ArrowLeft: "rl", ArrowRight: "rr" };
+  const KEYMAP = { KeyW: "f", ArrowUp: "tu", KeyS: "b", ArrowDown: "td", KeyA: "l", KeyD: "r", ArrowLeft: "rl", ArrowRight: "rr" };
   const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   function onKeyDown(e) {
     const k = KEYMAP[e.code];
@@ -128,6 +129,12 @@ export async function create(container, opts) {
     if (rot) {   // swing the camera around the target's vertical axis
       const off = camera.position.clone().sub(controls.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -rot);
       camera.position.copy(controls.target).add(off);
+    }
+    const tilt = ((keys.has("td") ? 1 : 0) - (keys.has("tu") ? 1 : 0)) * 0.6 * boost * dt;   // rad/s
+    if (tilt) {   // swing the camera over the target, polar angle kept inside the controls' limits
+      const off = camera.position.clone().sub(controls.target), sph = new THREE.Spherical().setFromVector3(off);
+      sph.phi = Math.max(Math.max(0.05, controls.minPolarAngle), Math.min(controls.maxPolarAngle, sph.phi - tilt));
+      camera.position.copy(controls.target).add(off.setFromSpherical(sph));
     }
     const f = (keys.has("f") ? 1 : 0) - (keys.has("b") ? 1 : 0), r = (keys.has("r") ? 1 : 0) - (keys.has("l") ? 1 : 0);
     if (f || r) {   // speed scales with distance, so it feels the same zoomed in or out

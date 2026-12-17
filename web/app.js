@@ -623,7 +623,7 @@ function bind3d() {
     const rot = $("drag3d").dataset.mode !== "rotate";
     $("drag3d").dataset.mode = rot ? "rotate" : "pan";
     $("drag3d").textContent = rot ? "⟲ Pivoter" : "✥ Déplacer";
-    $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer) · Clavier : WASD déplacer, ← → pivoter" : "Glisser = déplacer (clic droit = pivoter) · Clavier : WASD déplacer, ← → pivoter";
+    $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer) · Clavier : WASD déplacer, ← → pivoter, ↑ ↓ incliner" : "Glisser = déplacer (clic droit = pivoter) · Clavier : WASD déplacer, ← → pivoter, ↑ ↓ incliner";
     V3?.setDrag(rot ? "rotate" : "pan");
   });
   modelLabel();
