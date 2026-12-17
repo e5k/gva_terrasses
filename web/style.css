@@ -187,6 +187,12 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .scard p{margin:0 0 14px;font:12px/1.6 var(--px);color:var(--cream)}
 .santa .scard .sinvite{color:var(--amber);animation:sblink 1s steps(1) infinite}
 .santa .sface{display:block;margin:-10px auto 4px;width:min(384px,72vw);max-height:36vh;object-fit:contain;image-rendering:pixelated}
+.santa .sload{display:flex;flex-direction:column;align-items:center;gap:12px;min-height:44px}
+.santa .sblocks{display:flex;gap:4px}
+.santa .sblocks i{width:12px;height:12px;background:var(--amber);opacity:.18}
+.santa .sblocks i.on{opacity:1}
+.santa .sload .sinvite{margin:0}
+.santa .sbtn:disabled{opacity:.3;cursor:default;background:#031f29;color:var(--amber)}
 .santa .sjump{animation:sjump .8s steps(2) infinite}
 @keyframes sjump{50%{transform:translateY(-6px)}}
 .santa .sbtns{display:flex;gap:18px;justify-content:center;margin-top:16px}

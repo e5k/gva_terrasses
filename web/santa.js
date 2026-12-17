@@ -180,7 +180,7 @@ export function startSanta(V3, app) {
   q(".scard").addEventListener("click", e => {
     const b = e.target.closest("[data-a]"); if (!b) return;
     e.stopPropagation();
-    if (b.dataset.a === "play") newRound();
+    if (b.dataset.a === "play") { if (ready) newRound(); }
     else if (b.dataset.a === "resume") resume();
     else if (b.dataset.a === "quit") stop();
   });
@@ -293,7 +293,7 @@ export function startSanta(V3, app) {
   const onKey = e => {
     if (e.code === "Escape") { if (e.type === "keydown") { if (mode === "play") pause(); else if (mode === "pause") resume(); } e.preventDefault(); return; }
     if (e.code === "Space" || e.code === "Enter") {
-      if (e.type === "keydown" && !e.repeat) { if (mode === "play") fire(); else if (mode === "intro" || mode === "over") newRound(); else if (mode === "pause") resume(); }
+      if (e.type === "keydown" && !e.repeat) { if (mode === "play") fire(); else if ((mode === "intro" && ready) || mode === "over") newRound(); else if (mode === "pause") resume(); }
       e.preventDefault(); return;
     }
     KEYS.fine = e.shiftKey;
@@ -307,8 +307,26 @@ export function startSanta(V3, app) {
   // ---------------------------------------------------------------- flow
   function intro() {
     mode = "intro";
-    card(`<h3 class="sjump">SHOOT SANTA!</h3><canvas class="sface" width="384" height="288"></canvas><p class="sinvite">▶ ${coarse ? "TAP START" : "PRESS SPACE"}</p>`,
+    card(`<h3 class="sjump">SHOOT SANTA!</h3><canvas class="sface" width="384" height="288"></canvas>
+      <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
+    loadUI();
+  }
+  // loading: fly to the roof, build tiles + shaders, then wait for a run of smooth frames before START unlocks
+  const LOAD_BLOCKS = 16, SMOOTH_N = 45;
+  let ready = false, warmed = 0, smooth = 0, shown = 0;
+  function progress() {
+    if (ready) return 1;
+    if (!warmed) return 0.45 * (flyIn ? Math.min(1, (performance.now() - flyIn.t0) / 2200) : 1);
+    return 0.5 + 0.5 * smooth / SMOOTH_N;
+  }
+  function loadUI() {
+    const c = q(".scard"), bl = c.querySelectorAll(".sblocks i"); if (!bl.length) return;
+    shown = Math.max(shown, progress());       // the bar never goes backwards
+    const n = Math.round(shown * LOAD_BLOCKS);
+    bl.forEach((b, k) => b.classList.toggle("on", k < n));
+    const go = c.querySelector('[data-a="play"]'); if (go) go.disabled = !ready;
+    if (ready) c.querySelector(".sload").innerHTML = `<p class="sinvite">▶ ${coarse ? "TAP START" : "PRESS SPACE"}</p>`;
   }
   function newRound() {
     audio(); ac?.resume?.(); document.activeElement?.blur?.();
@@ -354,12 +372,18 @@ export function startSanta(V3, app) {
   intro();
   const arrow = q(".sarrow");
   function tick(now) {
-    const dt = last ? Math.max(0, Math.min(0.05, (now - last) / 1000)) : 0; last = now;
+    const raw = last ? (now - last) / 1000 : 0;
+    const dt = Math.max(0, Math.min(0.05, raw)); last = now;
+    if (!ready && mode === "intro") {
+      if (warmed && now - warmed > 150) smooth = raw > 0 && raw < 0.026 ? smooth + 1 : Math.max(0, smooth - 3);
+      if (smooth >= SMOOTH_N || (warmed && now - warmed > 9000)) { ready = true; if (ac) { tone(1047, 0.12, 0.12, "square"); tone(1568, 0.2, 0.12, "square", 0.1); } }
+      loadUI();
+    }
     if (flyIn) {
       const k = Math.min(1, (now - flyIn.t0) / 2200), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       camera.position.lerpVectors(flyIn.p0, eye, e);
       camera.quaternion.slerpQuaternions(flyIn.q0, aim(), e);
-      if (k >= 1) { flyIn = null; warmUp(); }
+      if (k >= 1) { flyIn = null; warmUp(); warmed = now; }
     } else {
       // arrows: slow at first for fine aiming, faster the longer they are held; Shift keeps it slow
       if (KEYS.size && mode === "play") {
