@@ -295,7 +295,8 @@ export function startSanta(V3, app) {
   const KEYS = new Set();
   const onKey = e => {
     if (e.code === "Escape") { if (e.type === "keydown") { if (mode === "play") pause(); else if (mode === "pause") resume(); } e.preventDefault(); return; }
-    if (e.code === "KeyP" && e.type === "keydown") { perfOn = !perfOn; perf.hidden = !perfOn; return; }
+    if (e.code === "KeyP" && e.type === "keydown") { if (perf.dataset.hold) { delete perf.dataset.hold; return; } perfOn = !perfOn; perf.hidden = !perfOn; return; }
+    if (e.code === "KeyB" && e.type === "keydown" && !bench) { perfOn = true; perf.hidden = false; bench = { k: 0, t0: 0, sum: 0, n: 0, res: [] }; return; }
     if (e.code === "Space" || e.code === "Enter") {
       if (e.type === "keydown" && !e.repeat) { if (mode === "play") fire(); else if ((mode === "intro" && ready) || mode === "over") newRound(); else if (mode === "pause") resume(); }
       e.preventDefault(); return;
@@ -381,12 +382,32 @@ export function startSanta(V3, app) {
   // frame-time readout: ?debug, or press P during the game
   const perf = q(".sperf"); let perfOn = /[?&]debug\b/.test(location.search), pf = { n: 0, sum: 0, max: 0, t: 0 };
   perf.hidden = !perfOn;
+  // B: benchmark. Each setting runs 2.5 s (the first 0.8 s ignored), average frame time shown for each
+  const BENCH = [["BASE", []], ["NO INK", ["ink"]], ["NO SHADOW", ["shadows"]], ["NO EDGES", ["edges"]], ["NO TREES", ["trees"]],
+    ["NO MSAA", ["msaa"]], ["NO CSS FX", ["css"]], ["HALF RES", ["pixels"]], ["ALL OFF", ["ink", "shadows", "edges", "trees", "css"]]];
+  let bench = null;
+  function setOpt(name, on) { if (name === "css") el.classList.toggle("nofx", !on); else X.debug(name, on); }
+  function benchTick(now, raw) {
+    if (!bench) return;
+    const b = bench, cur = BENCH[b.k];
+    if (!b.t0) { b.t0 = now; for (const o of cur[1]) setOpt(o, false); }
+    if (now - b.t0 > 800 && raw) { b.sum += raw; b.n++; }
+    if (now - b.t0 > 2500) {
+      for (const o of cur[1]) setOpt(o, true);
+      b.res.push(`${cur[0]} ${(b.sum / Math.max(1, b.n) * 1000).toFixed(0)}`);
+      b.k++; b.t0 = 0; b.sum = 0; b.n = 0;
+      if (b.k >= BENCH.length) { perf.textContent = `MS/FRAME · ${b.res.join(" · ")} (P: BACK TO LIVE)`; perf.dataset.hold = "1"; bench = null; return; }
+    }
+    perf.textContent = `BENCHMARK ${b.k + 1}/${BENCH.length}: ${cur[0]} · ${b.res.join(" · ")}`;
+  }
   function perfTick(now, raw) {
-    if (!perfOn || !raw) return;
+    benchTick(now, raw);
+    if (!perfOn || !raw || bench || perf.dataset.hold) return;
     pf.n++; pf.sum += raw; pf.max = Math.max(pf.max, raw);
     if (now - pf.t > 1000) {
       const i = X.info();
-      perf.textContent = `FPS ${Math.round(pf.n / (pf.sum || 1))} · AVG ${(pf.sum / pf.n * 1000).toFixed(0)}MS · MAX ${(pf.max * 1000).toFixed(0)}MS · CALLS ${i.calls} · TRIS ${(i.triangles / 1e6).toFixed(2)}M · ${innerWidth}x${innerHeight}@${X.pixelRatio()}`;
+      const cp = X.cpu();
+      perf.textContent = `FPS ${Math.round(pf.n / (pf.sum || 1))} · AVG ${(pf.sum / pf.n * 1000).toFixed(0)}MS · MAX ${(pf.max * 1000).toFixed(0)}MS · CPU ${cp.all.toFixed(1)}MS (DRAW ${cp.render.toFixed(1)}) · CALLS ${i.calls} · TRIS ${(i.triangles / 1e6).toFixed(2)}M · ${innerWidth}x${innerHeight}@${X.pixelRatio()}`;
       pf = { n: 0, sum: 0, max: 0, t: now };
     }
   }

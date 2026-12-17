@@ -281,7 +281,7 @@ export async function create(container, opts) {
   const lite = {};                         // drawn model parts, kept for crop()
   let cropFog = null;
   if (LITE) {
-    function prisms(list, color) {        // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry
+    function prisms(list, color, simple) {   // simple: one straight base edge per wall (the game's cut copy)        // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry
       const P = [], L = [];
       const v2 = fl => Array.from({ length: fl.length / 2 }, (_, k) => new THREE.Vector2(fl[2 * k], fl[2 * k + 1]));
       for (const [b, t, rr] of list) {
@@ -296,7 +296,7 @@ export async function create(container, opts) {
           const a = ring[k], c = ring[(k + 1) % ring.length];
           P.push(a.x, b, a.y, c.x, b, c.y, c.x, t, c.y, a.x, b, a.y, c.x, t, c.y, a.x, t, a.y);
           L.push(a.x, t, a.y, c.x, t, c.y);                                            // roof edge
-          const len = Math.hypot(c.x - a.x, c.y - a.y), ns = Math.max(1, Math.ceil(len / R));   // base edge, on the ground
+          const len = Math.hypot(c.x - a.x, c.y - a.y), ns = simple ? 1 : Math.max(1, Math.ceil(len / R));   // base edge, on the ground
           for (let q = 0; q < ns; q++) {
             const x1 = a.x + (c.x - a.x) * q / ns, z1 = a.y + (c.y - a.y) * q / ns;
             const x2 = a.x + (c.x - a.x) * (q + 1) / ns, z2 = a.y + (c.y - a.y) * (q + 1) / ns;
@@ -621,9 +621,11 @@ export async function create(container, opts) {
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), inkMat); quad.frustumCulled = false;
   const qScene = new THREE.Scene(); qScene.add(quad);
   renderer.info.autoReset = false;         // count draw calls over the whole frame (all passes), not the last pass
+  const dbg = { ink: true };                // switches for the frame-time benchmark (santa.js, key B)
   function render() {
     renderer.info.reset();
     if (layersDirty) assignLayers();
+    if (!dbg.ink) { camera.layers.enableAll(); renderer.setRenderTarget(null); renderer.render(scene, camera); camera.layers.set(0); return; }
     camera.layers.set(0);
     renderer.setRenderTarget(rt); renderer.render(scene, camera);
     renderer.setRenderTarget(null); renderer.render(qScene, camera);
@@ -636,8 +638,10 @@ export async function create(container, opts) {
   let raf = 0, active = false, last = 0, game = null;
   const S_DOT = 0.022, S_SEL = 0.05, S_TAG = [0.085, 0.03];
   const anchor = new THREE.Vector3();
+  const cpu = { all: 0, render: 0 };
   function frame(now) {
     raf = requestAnimationFrame(frame);
+    const c0 = performance.now();
     if (game) { game(now); if (layersDirty) assignLayers(); }   // a mini-game (santa.js) drives the camera
     else keyNav(now);
     if (fly && !game) {
@@ -688,7 +692,10 @@ export async function create(container, opts) {
       stalkCol.set([SEL_COL.r, SEL_COL.g, SEL_COL.b, SEL_COL.r, SEL_COL.g, SEL_COL.b], st.sel * 6);
       stalkGeo.attributes.position.needsUpdate = stalkGeo.attributes.color.needsUpdate = true;
     }
+    const c1 = performance.now();
     render();
+    const c2 = performance.now();
+    cpu.render = cpu.render * 0.9 + (c2 - c1) * 0.1; cpu.all = cpu.all * 0.9 + (c2 - c0) * 0.1;
     opts.onFrame?.();
   }
   function resize() {
@@ -742,7 +749,16 @@ export async function create(container, opts) {
     gameCtx: () => ({
       THREE, scene, camera, controls, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
       dirty() { layersDirty = true; },
-      info: () => renderer.info.render, pixelRatio: () => renderer.getPixelRatio(),
+      info: () => renderer.info.render, pixelRatio: () => renderer.getPixelRatio(), cpu: () => cpu,
+      // benchmark switches: ink (outline pass + its MSAA target), shadows, edges (fat building lines), trees
+      debug(name, on) {
+        if (name === "ink") dbg.ink = on;
+        if (name === "shadows") { sun.castShadow = on; }
+        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || [])]) p.e.visible = on && p.m.visible;
+        if (name === "trees" && lite.tm) lite.tm.visible = on;
+        if (name === "msaa") { rt.samples = on ? 4 : 0; rt.dispose(); }
+        if (name === "pixels") { renderer.setPixelRatio(on ? 1 : 0.5); resize(); }
+      },
       // draw only what lies within `radius` m of (cx, cz): terrain tiles, buildings, bridges, trees; fog hides the
       // edge. crop(null) brings the whole city back.
       crop(c) {
@@ -753,7 +769,7 @@ export async function create(container, opts) {
         for (const t of tiles) t.m.visible = !on || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
         if (!LITE) return;
         const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 8) if (Math.hypot(o[k] - c.cx, o[k + 1] - c.cz) < c.radius) return true; return false; };
-        if (on && !lite.cut) lite.cut = [lite.prisms(BL.filter(near), new THREE.Color(...CLS[1])), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]))];
+        if (on && !lite.cut) lite.cut = [lite.prisms(BL.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]), true)];
         for (const p of lite.full) p.m.visible = p.e.visible = !on;
         for (const p of lite.cut || []) p.m.visible = p.e.visible = on;
         const tm = lite.tm, n = TR.length / 5;

@@ -182,6 +182,8 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
   background:var(--c) 50% 0/4px 10px no-repeat,var(--c) 50% 100%/4px 10px no-repeat,var(--c) 0 50%/10px 4px no-repeat,var(--c) 100% 50%/10px 4px no-repeat,var(--c) 50% 50%/4px 4px no-repeat}
 .santa .sarrow{position:absolute;left:0;top:0;width:0;height:0;border-style:solid;border-width:22px 0 22px 40px;
   border-color:transparent transparent transparent var(--amber);filter:drop-shadow(4px 4px 0 #031f29) drop-shadow(0 0 0 var(--orange));animation:sblink .5s steps(1) infinite}
+.santa.nofx::after{display:none}
+.santa.nofx *{animation:none!important;filter:none!important;text-shadow:none!important}
 .santa .sperf{position:absolute;left:12px;bottom:16px;font:9px/1.4 var(--px);color:var(--cream);background:#031f29cc;padding:6px 8px;max-width:60%}
 .santa .scard{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:28px 24px 22px;width:min(520px,88%);
   background:#031f29;text-align:center;pointer-events:auto}
