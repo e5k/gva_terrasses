@@ -7,7 +7,7 @@ import { LineSegments2 } from "./vendor/three/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "./vendor/three/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
-import { createSky } from "./sky3d.js";
+import { createSky, SKY_D, lower } from "./sky3d.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -168,7 +168,7 @@ export async function create(container, opts) {
     const g = skyCan.getContext("2d"), grd = g.createLinearGradient(0, 0, 0, 256);
     grd.addColorStop(0, `#${top.getHexString()}`); grd.addColorStop(0.7, `#${hor.getHexString()}`); grd.addColorStop(1, `#${hor.getHexString()}`);
     g.fillStyle = grd; g.fillRect(0, 0, 2, 256); skyTex.needsUpdate = true;
-    scene.fog.color.copy(hor);
+    scene.fog.color.copy(hor).multiplyScalar(0.8);   // ground haze a touch darker than the sky: a soft horizon line
   }
 
   // ---------------------------------------------------------------- terrain tiles (LOD 1/2/4 m), faceted toon
@@ -176,11 +176,39 @@ export async function create(container, opts) {
   ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
   mat.flatShading = !LITE;                 // lite: smooth ground, faceted blocks
-  const base = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2),
-    new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[0]), gradientMap: ramp }));
-  // the infinite ground plane sits below the lowest cell (meta.base = floor of the minimum height): at y=3 it
-  // cut through the Rhône downstream of the Seujet dam (water 1-4 m above base) and z-fought with it
-  base.position.set(W * R / 2, -1.5, H * R / 2); base.receiveShadow = true; scene.add(base);
+  // ground beyond the model: an apron that leaves the model's rim at its own height and eases over APRON m
+  // to one level GL, then a flat plane with a hole for the model, out past the far clip. No plinth, no shadows
+  // on it, and it gives a horizon line that the sun, moon and stars set behind.
+  const APRON = 3000, X0 = R / 2, X1 = (W - 0.5) * R, Z0 = R / 2, Z1 = (H - 0.5) * R;
+  const rim = [];                          // [x, z, side, u] round the model edge
+  for (const [side, len] of [[0, X1 - X0], [1, Z1 - Z0], [2, X1 - X0], [3, Z1 - Z0]]) {
+    const n = Math.max(2, Math.ceil(len / 16));
+    for (let k = 0; k < n; k++) {
+      const u = k / n;
+      rim.push(side === 0 ? [X0 + u * (X1 - X0), Z0] : side === 1 ? [X1, Z0 + u * (Z1 - Z0)] : side === 2 ? [X1 - u * (X1 - X0), Z1] : [X0, Z1 - u * (Z1 - Z0)]);
+    }
+  }
+  const rimH = rim.map(([x, z]) => groundAt(x, z));
+  const GL = [...rimH].sort((a, b) => a - b)[Math.floor(rimH.length * 0.2)];
+  const out = ([x, z]) => [X0 - APRON + (x - X0) / (X1 - X0) * (X1 - X0 + 2 * APRON), Z0 - APRON + (z - Z0) / (Z1 - Z0) * (Z1 - Z0 + 2 * APRON)];
+  const baseMat = new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[0]), gradientMap: ramp, side: THREE.DoubleSide });
+  {
+    const n = rim.length, pos = new Float32Array(n * 6), idx = [];
+    rim.forEach((p, i) => {
+      const [ox, oz] = out(p);
+      pos.set([p[0], rimH[i] - 0.3, p[1], ox, GL, oz], i * 6);
+      const j = (i + 1) % n;
+      idx.push(2 * i, 2 * i + 1, 2 * j, 2 * j, 2 * i + 1, 2 * j + 1);
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+    g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(n * 6).map((_, k) => k % 3 === 1 ? 1 : 0), 3));   // lit like flat ground: no toon bands on the slope
+    scene.add(new THREE.Mesh(g, baseMat));
+    const [ax, az] = out([X0, Z0]), [bx, bz] = out([X1, Z1]), F = 60000;
+    const sh = new THREE.Shape([[-F, F], [F, F], [F, -F], [-F, -F]].map(([x, z]) => new THREE.Vector2(x, z)));
+    sh.holes.push(new THREE.Path([[ax, -az], [bx, -az], [bx, -bz], [ax, -bz]].map(([x, z]) => new THREE.Vector2(x, z))));
+    const plane = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), baseMat);
+    plane.position.y = GL; scene.add(plane);
+  }
   const idxCache = {};
   function indices(n) {
     if (idxCache[n]) return idxCache[n];
@@ -431,30 +459,20 @@ export async function create(container, opts) {
   }
 
   // ---------------------------------------------------------------- sun disc + path arc
-  const R_ARC = 1800;
-  const arcGeo = new THREE.BufferGeometry(), arc = new THREE.Line(arcGeo, new THREE.LineDashedMaterial({ color: C.amber, dashSize: 50, gapSize: 30, fog: false, depthWrite: false }));
   const sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: spriteTex((g, w) => {
     const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
     r.addColorStop(0, "#fff6dc"); r.addColorStop(0.28, "#edb957"); r.addColorStop(0.32, "rgba(237,185,87,0.55)"); r.addColorStop(1, "rgba(184,78,37,0)");
     g.fillStyle = r; g.fillRect(0, 0, w, w);
   }), fog: false, depthWrite: false }));
-  sunDisc.scale.set(520, 520, 1);
-  scene.add(arc, sunDisc);
+  sunDisc.scale.setScalar(SKY_D * 0.2);
+  scene.add(sunDisc);
   // night sky: stars, moon with its phase, bright planets (sky3d.js); the moon also lights the scene at night
   const sky = createSky({ scene, lat: E.LAT, lon: E.LON });
-  sky.moon.scale.set(520, 520, 1);   // same size as the sun disc
+  sky.moon.scale.setScalar(SKY_D * 0.2);   // same size as the sun disc
   sky.ready.then(() => applySun());
   const MOONLIGHT = new THREE.Color(0xc7dcdc);
   const dirVec = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
-  let arcDate = null;
-  function drawArc(date) {
-    const pts = [];
-    for (let m = 0; m <= 1440; m += 5) {
-      const p = E.solarPosition(E.localMinuteToUTC(date, m));
-      if (p.el > -2) pts.push(dirVec(p.az, p.el).multiplyScalar(R_ARC));
-    }
-    arcGeo.setFromPoints(pts); arc.computeLineDistances(); arcDate = date;
-  }
+
 
   // ---------------------------------------------------------------- state
   const st = { date: null, minute: 720, sel: -1, pct: null, closed: null, thr: 50, ok: null };
@@ -472,7 +490,7 @@ export async function create(container, opts) {
     hemi.color.set(p.el > 0 ? 0x7fb7b0 : 0x3a6b78);
     sun.userData.dir = dirVec(p.az, p.el);
     sun.userData.light = sun.userData.dir;
-    sunDisc.visible = p.el > -1;
+    sunDisc.visible = p.el > -8;          // the ground hides it as it sets
     paintSky(p.el);
     // after dusk the same shadow-casting light follows the moon, cool and as strong as its phase
     sky.update(E.localMinuteToUTC(st.date, st.minute), p.el);
@@ -484,7 +502,6 @@ export async function create(container, opts) {
       sun.color.copy(MOONLIGHT);
       sun.userData.light = mi.moonDir.clone();
     }
-    if (arcDate !== st.date) drawArc(st.date);
     colourTerraces();
   }
   function colourTerraces() {
@@ -628,9 +645,11 @@ export async function create(container, opts) {
       sun.shadow.camera.updateProjectionMatrix();
     }
     sun.target.position.copy(t); sun.position.copy(t).addScaledVector(ld, 3000);
-    anchor.set(t.x, 0, t.z);
-    arc.position.copy(anchor); sunDisc.position.copy(d).multiplyScalar(R_ARC).add(anchor);
-    sky.frame(camera, anchor, R_ARC, d, now, renderer.getPixelRatio());
+    // sun, moon and stars all sit on one sphere round the camera, lowered so that 0° elevation lands on the
+    // visible horizon line of the ground plane (which dips below eye level as the camera climbs)
+    const dip = Math.asin(Math.max(0, Math.min(0.5, (camera.position.y - GL) / SKY_D)));
+    sunDisc.position.copy(lower(d, dip, anchor)).multiplyScalar(SKY_D).add(camera.position);
+    sky.frame(camera, dip, d, now, renderer.getPixelRatio());
     // markers keep their screen size; stems scale with distance so tags float above the roofs
     const lift = Math.max(25, dist * 0.09);
     for (const x of T) { const s = x.state === "off" ? S_DOT * 0.7 : S_DOT; x.dot.scale.set(s, s, 1); }

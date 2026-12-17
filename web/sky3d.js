@@ -5,7 +5,15 @@
 import * as THREE from "three";
 
 const D2R = Math.PI / 180;
-const R_STARS = 9000;                   // sky sphere radius around the camera (camera.far = 20000)
+export const SKY_D = 19000;              // sky sphere radius around the camera (camera.far = 20000)
+const R_STARS = SKY_D;
+/** direction lowered for drawing: elevation e -> e - dip * (1 - e / 90°), so the horizon sits on the ground's
+ *  horizon line and the zenith stays put. Same mapping as the star shader. */
+export function lower(v, dip, out = new THREE.Vector3()) {
+  const e = Math.asin(Math.max(-1, Math.min(1, v.y))), e2 = e - dip * (1 - e / (Math.PI / 2));
+  const h = Math.hypot(v.x, v.z) || 1;
+  return out.set(v.x / h * Math.cos(e2), Math.sin(e2), v.z / h * Math.cos(e2));
+}
 const PLANETS = [["Venus", "Vénus", 0xf5e9cf], ["Jupiter", "Jupiter", 0xf5e9cf], ["Mars", "Mars", 0xe07a46], ["Saturn", "Saturne", 0xedb957]];
 
 // B-V colour index -> palette: hot stars pale steel-cream, sun-like cream, cool stars amber
@@ -16,11 +24,11 @@ function starColour(bv) {
 }
 
 // small stars are diamonds, bright ones four-point sparkles (astroid): crisp, faceted, no blur
-const starMaterial = () => new THREE.ShaderMaterial({
-  uniforms: { uLim: { value: -9 }, uAlpha: { value: 0 }, uPx: { value: 1 }, uTime: { value: 0 } },
+const starMaterial = () => new THREE.ShaderMaterial({   // depthTest on: the ground hides what is below its horizon
+  uniforms: { uLim: { value: -9 }, uAlpha: { value: 0 }, uPx: { value: 1 }, uTime: { value: 0 }, uDip: { value: 0 } },
   vertexShader: `
     attribute float aMag; attribute vec3 aCol;
-    uniform float uLim, uAlpha, uPx, uTime;
+    uniform float uLim, uAlpha, uPx, uTime, uDip;
     varying vec3 vCol; varying float vA, vSpark;
     void main() {
       vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -31,6 +39,9 @@ const starMaterial = () => new THREE.ShaderMaterial({
       vSpark = aMag < 1.3 ? 1.0 : 0.0;
       vCol = aCol;
       gl_PointSize = uPx * clamp(7.5 - 1.1 * aMag, 3.2, 11.0) * (vSpark > 0.5 ? 2.2 : 1.0);
+      float e = asin(clamp(dir.y, -1.0, 1.0)), e2 = e - uDip * (1.0 - e / 1.5708);
+      vec2 hz = normalize(dir.xz + 1e-6);
+      wp.xyz = cameraPosition + vec3(hz.x * cos(e2), sin(e2), hz.y * cos(e2)) * ${SKY_D * 0.97}.0;
       gl_Position = projectionMatrix * viewMatrix * wp;
       if (vA < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }`,
@@ -132,7 +143,7 @@ export function createSky({ scene, lat, lon, height = 380 }) {
     let best = -1, bd = 16;
     PLANETS.forEach((_, i) => {
       if (!planets.visible || !st.pVis[i]) return;
-      pv.copy(st.pDir[i]).multiplyScalar(R_STARS * 0.98).add(camera.position).project(camera);
+      pv.copy(lp[i]).multiplyScalar(R_STARS * 0.97).add(camera.position).project(camera);
       if (pv.z > 1) return;
       const d = Math.hypot((pv.x + 1) / 2 * w - px, (1 - pv.y) / 2 * h - py);
       if (d < bd) { bd = d; best = i; }
@@ -180,33 +191,36 @@ export function createSky({ scene, lat, lon, height = 380 }) {
     planets.geometry.attributes.position.needsUpdate = planets.geometry.attributes.aMag.needsUpdate = true;
     planets.visible = st.night > 0;
     // moon: shown by day too (paler), whenever it is above the horizon
-    moon.visible = st.moonEl > -1;
+    moon.visible = st.moonEl > -8;
     moon.material.opacity = 0.55 + 0.45 * Math.max(0, Math.min(1, (-sunEl + 2) / 8));
     if (Math.abs(st.frac - drawnFrac) > 0.004) { drawMoon(moonCan.getContext("2d"), st.frac); moonTex.needsUpdate = true; drawnFrac = st.frac; }
   }
 
   const tmp = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), tan = new THREE.Vector3();
   /** per frame: keep the sky centred on the camera, turn the moon's lit side to the sun. */
-  function frame(camera, anchor, rArc, sunDir, now, pxRatio) {
+  const lp = PLANETS.map(() => new THREE.Vector3()), lm = new THREE.Vector3(), ls = new THREE.Vector3();
+  function frame(camera, dip, sunDir, now, pxRatio) {
+    PLANETS.forEach((_, i) => lower(st.pDir[i], dip, lp[i]));
     const c = camera.position;
     stars.matrix.makeTranslation(c.x, c.y, c.z).multiply(tmp.makeScale(R_STARS, R_STARS, R_STARS)).multiply(rot);
     stars.matrixWorld.copy(stars.matrix);
     planets.matrix.makeTranslation(c.x, c.y, c.z).multiply(tmp.makeScale(R_STARS * 0.98, R_STARS * 0.98, R_STARS * 0.98));
     planets.matrixWorld.copy(planets.matrix);
-    for (const m of [stars.material, pMat]) { m.uniforms.uTime.value = now / 1000; m.uniforms.uPx.value = pxRatio; }
+    for (const m of [stars.material, pMat]) { m.uniforms.uTime.value = now / 1000; m.uniforms.uPx.value = pxRatio; m.uniforms.uDip.value = dip; }
     labels.forEach((s, i) => {
       s.visible = planets.visible && !!st.pVis[i] && i === shownLabel;
-      if (s.visible) s.position.copy(st.pDir[i]).multiplyScalar(R_STARS * 0.97).add(c);
+      if (s.visible) s.position.copy(lp[i]).multiplyScalar(R_STARS * 0.97).add(c);
       s.material.opacity = st.night;
     });
     if (moon.visible) {
-      moon.position.copy(st.moonDir).multiplyScalar(rArc).add(anchor);
+      lower(st.moonDir, dip, lm); lower(sunDir, dip, ls);
+      moon.position.copy(lm).multiplyScalar(SKY_D).add(c);
       // bright limb: towards the sun along the great circle through the moon
-      tan.copy(sunDir).addScaledVector(st.moonDir, -sunDir.dot(st.moonDir));
+      tan.copy(ls).addScaledVector(lm, -ls.dot(lm));
       if (tan.lengthSq() > 1e-8) {
         tan.normalize();
         a.copy(moon.position).project(camera);
-        b.copy(st.moonDir).addScaledVector(tan, 0.02).normalize().multiplyScalar(rArc).add(anchor).project(camera);
+        b.copy(lm).addScaledVector(tan, 0.02).normalize().multiplyScalar(SKY_D).add(c).project(camera);
         moon.material.rotation = Math.atan2(b.y - a.y, (b.x - a.x) * camera.aspect);   // NDC -> pixels
       }
     }
