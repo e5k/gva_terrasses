@@ -658,16 +658,6 @@ async function openSanta() {
   const { startSanta } = await import("./santa.js");
   SANTA = startSanta(V3, {
     stage: $("stage"),
-    // a present lands on a random café: one in the sun right now if there is any
-    pickCafe() {
-      const m = Math.min(1439, Math.round(S.dep)), night = SUN.el[m] <= 0;
-      const all = D.terr.map((_, i) => i).filter(i => !SUN.closed?.[i]);
-      const sunny = all.filter(i => SUN.pct[i * 1440 + m] >= S.thr);
-      const pool = sunny.length ? sunny : all.length ? all : D.terr.map((_, i) => i);
-      const i = pool[Math.floor(Math.random() * pool.length)];
-      return { i, name: D.terr[i].name || "un café sans nom", sunny: sunny.includes(i), night };
-    },
-    onGoto(i) { select(i); },
     onExit() { SANTA = null; if (S.sel >= 0) V3?.select(S.sel); },
   });
 }

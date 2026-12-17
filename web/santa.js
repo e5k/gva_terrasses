@@ -1,5 +1,5 @@
 // "Père Noël" mini-game: from the roof of the Quai Vernets tower, throw snowballs at Santa's sleigh as it crosses
-// the sky over Geneva. Three hits in a row earn a firework rocket. Every hit drops a present on a real café.
+// the sky over Geneva. Every three hits earn a homing firework rocket.
 // Plugs into view3d.js through setGame()/gameCtx(); loaded only when the game is opened.
 
 const TOWER = [2499522, 1116643];       // LV95: tallest Quai Vernets tower (≈ 86 m), centre of its roof
@@ -139,14 +139,13 @@ export function startSanta(V3, app) {
   const el = document.createElement("div");
   el.id = "santa"; el.className = "santa";
   el.innerHTML = `
-    <div class="sbar hud">
-      <span class="skick">PÈRE NOËL · TOUR DES VERNETS</span>
-      <b class="sscore">0</b><span class="stime">1:00</span>
-      <span class="sstreak" title="3 touches de suite = une fusée"><i></i><i></i><i></i></span>
-      <span class="srocket" hidden>🎆 FUSÉE PRÊTE</span>
-      <button class="chip smute" type="button"></button>
-      <button class="chip squit" type="button">✕ Quitter</button>
+    <div class="sbar">
+      <div class="scol"><span class="slab">SCORE</span><b class="sscore">000000</b>
+        <span class="sstreak" title="3 touches = une fusée"><i></i><i></i><i></i><em class="srocket" hidden>FUSÉE !</em></span></div>
+      <div class="scol"><span class="slab">RECORD</span><b class="shi">000000</b></div>
+      <div class="scol"><span class="slab">TEMPS</span><b class="stime">60</b></div>
     </div>
+    <div class="sbtnbar"><button class="chip smute" type="button"></button><button class="chip squit" type="button">✕ Quitter</button></div>
     <div class="scross"></div>
     <div class="sarrow" hidden>➤</div>
     <div class="stoast hud" hidden></div>
@@ -180,21 +179,19 @@ export function startSanta(V3, app) {
     const t = q(".stoast"); t.innerHTML = html; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
   }
-  q(".stoast").addEventListener("click", e => {
-    const b = e.target.closest("[data-go]"); if (!b) return;
-    e.stopPropagation(); const i = +b.dataset.go; stop(); app.onGoto?.(i);
-  });
 
   // ---------------------------------------------------------------- game state
   let mode = "intro";                    // intro | fly | play | pause | over
   let score = 0, left = ROUND, streak = 0, rocketReady = false, nextPass = 0, paused = 0;
-  const balls = [], gifts = [], beacons = [];
+  const balls = [];
   let pass = null;                       // current flight: {curve, len, speed, u}
   let wobble = 0, last = 0, flyIn = null;
 
   function hud() {
-    q(".sscore").textContent = score;
-    const s = Math.max(0, Math.ceil(left)); q(".stime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    const pad = n => String(n * 100).padStart(6, "0");   // arcade points: 100 a snowball, 300 a rocket
+    q(".sscore").textContent = pad(score); q(".shi").textContent = pad(Math.max(score, best()));
+    const s = Math.max(0, Math.ceil(left)); q(".stime").textContent = String(s).padStart(2, "0");
+    q(".stime").classList.toggle("low", s <= 10);
     q(".sstreak").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < streak));
     q(".srocket").hidden = !rocketReady;
   }
@@ -237,33 +234,11 @@ export function startSanta(V3, app) {
   function removeBall(k) { const b = balls[k]; scene.remove(b.m); balls.splice(k, 1); }
   function scoreHit(where, rocket) {
     score += rocket ? 3 : 1; wobble = 1;
-    if (rocket) { firework(where); streak = 0; }
-    else { puff(where, 70, 0xf9f9f9, 26); streak++; if (streak >= 3) { streak = 0; rocketReady = true; toast("🎆 <b>Trois de suite !</b> Le prochain tir est une fusée.", 2600); } }
-    sfx.hit(); dropGift(where); hud();
+    if (rocket) firework(where);
+    else { puff(where, 70, 0xf9f9f9, 26); streak++; if (streak >= 3) { streak = 0; rocketReady = true; toast("🎆 <b>3 touches !</b> Le prochain tir est une fusée.", 2600); } }
+    sfx.hit(); hud();
   }
-  function miss(where) { if (where) { puff(where, 24, 0xdfe8ea, 10); sfx.splat(); } if (streak) { streak = 0; hud(); } }
-
-  // ---------------------------------------------------------------- presents land on a real café
-  const giftGeo = new THREE.BoxGeometry(5, 5, 5), giftMat = [lam(PAL.cream, 0.5), lam(PAL.orange, 0.6)];
-  function dropGift(from) {
-    const c = app.pickCafe?.(); if (!c) return;
-    const to = X.terrace(c.i); if (!to) return;
-    const g = new THREE.Group();
-    g.add(new THREE.Mesh(giftGeo, giftMat[0]), box(5.3, 5.3, 1, giftMat[1], 0, 0, 0), box(1, 5.3, 5.3, giftMat[1], 0, 0, 0));
-    g.position.copy(from); scene.add(g); X.dirty();
-    gifts.push({ g, a: from.clone(), b: to.clone().add(new THREE.Vector3(0, 2.5, 0)), t: 0, dur: 3.2, c });
-  }
-  function landGift(x) {
-    scene.remove(x.g);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 160, 16, 1, true),
-      new THREE.MeshBasicMaterial({ color: PAL.amber, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    beam.position.copy(x.b).add(new THREE.Vector3(0, 78, 0)); scene.add(beam); X.dirty();
-    beacons.push({ m: beam, t: 0 });
-    puff(x.b, 50, PAL.amber, 14); sfx.ding();
-    const esc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
-    const what = x.c.sunny ? `un café au soleil chez <b>${esc(x.c.name)}</b>` : x.c.night ? `un vin chaud chez <b>${esc(x.c.name)}</b>` : `un café chez <b>${esc(x.c.name)}</b> (à l'ombre pour l'instant)`;
-    toast(`<span class="skick">🎁 CADEAU</span> ${what} <button class="chip" data-go="${x.c.i}" type="button">Y aller →</button>`, 5200);
-  }
+  function miss(where) { if (where) { puff(where, 24, 0xdfe8ea, 10); sfx.splat(); } }   // misses don't reset the rocket counter: any 3 hits earn one
 
   // ---------------------------------------------------------------- input
   let locked = false, drag = null;
@@ -307,8 +282,7 @@ export function startSanta(V3, app) {
     mode = "intro";
     card(`<span class="skick">MODE PÈRE NOËL</span><h3>Touchez le traîneau !</h3>
       <p>Vous êtes sur le toit de la tour des Vernets. Le Père Noël passe au-dessus de Genève : lancez-lui des boules de neige.
-      Elles retombent, visez un peu devant lui. <b>Trois touches de suite</b> = une fusée de feu d'artifice.
-      Chaque touche fait tomber un cadeau sur un vrai café.</p><p class="small">${howTo} · Record : ${best()}</p>`,
+      Elles retombent, visez un peu devant lui. Toutes les <b>3 touches</b>, vous gagnez une fusée de feu d'artifice.</p><p class="small">${howTo}</p>`,
       [["Jouer", "play", "btn"], ["Quitter", "quit"]]);
   }
   function newRound() {
@@ -322,15 +296,15 @@ export function startSanta(V3, app) {
     if (mode !== "play") return;
     mode = "pause"; drag = null; KEYS.clear();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
-    card(`<span class="skick">PAUSE</span><h3>${score} point${score > 1 ? "s" : ""}</h3>`, [["Reprendre", "resume", "btn"], ["Quitter", "quit"]]);
+    card(`<span class="skick">PAUSE</span><h3>${score * 100} points</h3>`, [["Reprendre", "resume", "btn"], ["Quitter", "quit"]]);
   }
   function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; }
   function over() {
     mode = "over"; santa.visible = false; pass = null; drag = null; KEYS.clear();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     const rec = score > best(); if (rec) localStorage.setItem(BEST_KEY, String(score));
-    card(`<span class="skick">FIN DE LA PARTIE</span><h3>${score} point${score > 1 ? "s" : ""}</h3>
-      <p>${rec ? "🏆 Nouveau record !" : `Record : ${best()}`}</p>`, [["Rejouer", "play", "btn"], ["Quitter", "quit"]]);
+    card(`<span class="skick">FIN DE LA PARTIE</span><h3>${score * 100} points</h3>
+      <p>${rec ? "🏆 Nouveau record !" : `Record : ${best() * 100}`}</p>`, [["Rejouer", "play", "btn"], ["Quitter", "quit"]]);
   }
 
   // ---------------------------------------------------------------- per frame (called by view3d instead of the orbit controls)
@@ -402,19 +376,6 @@ export function startSanta(V3, app) {
       if (z.y < X.groundAt(z.x, z.z) && b.t > 0.3) { if (b.rocket) firework(z.clone()); miss(z.clone()); removeBall(k); continue; }
       if (b.t > (b.rocket ? 6 : 5)) { if (b.rocket) firework(z.clone()); miss(null); removeBall(k); }
     }
-    // presents falling on cafés, and their beacons
-    for (let k = gifts.length - 1; k >= 0; k--) {
-      const x = gifts[k]; x.t += dt;
-      const u = Math.min(1, x.t / x.dur);
-      x.g.position.lerpVectors(x.a, x.b, u).y += 90 * u * (1 - u);
-      x.g.rotation.set(u * 9, u * 6, 0);
-      if (u >= 1) { gifts.splice(k, 1); landGift(x); }
-    }
-    for (let k = beacons.length - 1; k >= 0; k--) {
-      const x = beacons[k]; x.t += dt;
-      x.m.material.opacity = 0.55 * (1 - x.t / 6) * (0.75 + 0.25 * Math.sin(now / 120));
-      if (x.t > 6) { scene.remove(x.m); x.m.geometry.dispose(); x.m.material.dispose(); beacons.splice(k, 1); }
-    }
     stepParticles(dt);
     // off-screen pointer towards Santa
     if (pass && mode === "play") {
@@ -443,11 +404,11 @@ export function startSanta(V3, app) {
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey);
     clearTimeout(toastT);
     V3.setGame(null);
-    for (const o of [santa, pts, ...balls.map(b => b.m), ...gifts.map(g => g.g), ...beacons.map(b => b.m)]) {
+    for (const o of [santa, pts, ...balls.map(b => b.m)]) {
       scene.remove(o);
       o.traverse(n => { n.geometry?.dispose(); });
     }
-    for (const m of [...Object.values(M), ballMat, rocketMat, ...giftMat, pts.material]) m.dispose();
+    for (const m of [...Object.values(M), ballMat, rocketMat, pts.material]) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);
     el.remove(); document.body.classList.remove("santa-on");
