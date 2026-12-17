@@ -240,3 +240,5 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa.shoot .sface{width:min(376px,72vw)}
 .santa .spop.big{font-size:20px}
 .santa .spop.small{font-size:10px;top:-80px}
+
+.santa [hidden]{display:none!important}   /* .sbanner etc. set display, which beat the hidden attribute */

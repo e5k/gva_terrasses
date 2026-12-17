@@ -353,6 +353,68 @@ export function startShooter(V3, app) {
   }
   X.dirty();
 
+  // ================================================================ street names: pixel signs floating over the street
+  // official axes (SITG, tools/streets.py). A sign every ~90 m of each street, shown within 150 m of you; each name's
+  // texture is drawn once, when first needed. Billboards, so they read from any side, with a little arrow down.
+  const signs = [], signMats = new Map(), signGroup = new THREE.Group();
+  scene.add(signGroup);
+  fetch("data/3dlite/streets.json").then(r => r.ok ? r.json() : []).then(list => {
+    const byName = new Map();
+    for (const [name, pts] of list) {
+      const mine = byName.get(name) || []; byName.set(name, mine);
+      let acc = 45;                                    // first sign 45 m into the piece, then every 90 m
+      for (let k = 2; k < pts.length; k += 2) {
+        const ax = pts[k - 2], az = pts[k - 1], bx = pts[k], bz = pts[k + 1], L = Math.hypot(bx - ax, bz - az);
+        while (acc <= L) {
+          const f = acc / L, x = ax + (bx - ax) * f, z = az + (bz - az) * f;
+          acc += 90;
+          if (code(x, z) >= 1 && code(x, z) <= 180) continue;              // under a building (passage)
+          if (mine.some(o => Math.hypot(o.x - x, o.z - z) < 60)) continue;
+          const sg = { name, x, z, s: null }; mine.push(sg); signs.push(sg);
+        }
+        acc -= L;
+      }
+      if (!mine.length) {                              // short street: one sign in the middle
+        const m = (pts.length >> 2) * 2, x = pts[m], z = pts[m + 1];
+        if (!(code(x, z) >= 1 && code(x, z) <= 180)) { const sg = { name, x, z, s: null }; mine.push(sg); signs.push(sg); }
+      }
+    }
+    signT = 0;
+  }).catch(() => {});
+  function signMat(name) {
+    let m = signMats.get(name); if (m) return m;
+    const text = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();   // the pixel font has no accents
+    const fs = 16, padX = 14, arrowH = 12, cv = document.createElement("canvas"), g = cv.getContext("2d");
+    g.font = `${fs}px "Press Start 2P", monospace`;
+    const w = Math.ceil(g.measureText(text).width) + padX * 2, h = fs + 20;
+    cv.width = w + 8; cv.height = h + arrowH + 8;
+    g.font = `${fs}px "Press Start 2P", monospace`; g.textBaseline = "middle"; g.textAlign = "center";
+    g.fillStyle = "#edb957"; g.fillRect(0, 0, w + 8, h + 8);                          // amber pixel border
+    g.fillStyle = "#031f29"; g.fillRect(4, 4, w, h);
+    g.fillStyle = "#edb957";                                                          // arrow down to the street
+    for (let r = 0; r < arrowH; r += 4) { const half = arrowH - r; g.fillRect((w + 8) / 2 - half, h + 8 + r - 4, half * 2, 4); }
+    g.fillStyle = "#f5e9cf"; g.fillText(text, (w + 8) / 2, 4 + h / 2 + 1);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    m = new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5, fog: true });
+    m.userData.aspect = cv.width / cv.height; signMats.set(name, m); return m;
+  }
+  let signT = 0;
+  function updateSigns(dt) {
+    if ((signT -= dt) > 0) return; signT = 0.5;
+    let added = false;
+    for (const sg of signs) {
+      const near = Math.abs(sg.x - pl.x) < 150 && Math.abs(sg.z - pl.z) < 150;
+      if (near && !sg.s) {
+        const m = signMat(sg.name); sg.s = new THREE.Sprite(m);
+        const hgt = 1.8; sg.s.scale.set(hgt * m.userData.aspect, hgt, 1); sg.s.center.set(0.5, 0);
+        sg.s.position.set(sg.x, surfaceAt(sg.x, sg.z) + 4.6, sg.z); signGroup.add(sg.s); added = true;
+      }
+      if (sg.s) sg.s.visible = near;
+    }
+    if (added) X.dirty();
+  }
+
   // ================================================================ sound (WebAudio, made on the fly)
   let ac = null, master = null, muted = localStorage.getItem(MUTE_KEY) === "1";
   function audio() {
@@ -821,7 +883,7 @@ export function startShooter(V3, app) {
   function intro() {
     mode = "intro";
     card(`<h3 class="sjump">GENEVE LIBRE!</h3><canvas class="sface" width="376" height="134"></canvas>
-      <p class="shelp">SOURIS: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1 2 3: ARMES<br>
+      <p class="shelp">SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1 2 3: ARMES<br>
       BIERES AUX TERRASSES = SANTE · DEUX ARMES CACHEES EN VILLE...</p>
       ${coarse ? `<p class="shelp">CLAVIER + SOURIS NECESSAIRES (VERSION ORDI)</p>` : ""}
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
@@ -906,7 +968,8 @@ export function startShooter(V3, app) {
   }
   const start3 = () => new THREE.Vector3(pl.x, pl.y, pl.z);
   function walkPlayer(dt) {
-    const f = (KEYS.has("KeyW") || KEYS.has("ArrowUp") ? 1 : 0) - (KEYS.has("KeyS") || KEYS.has("ArrowDown") ? 1 : 0);
+    const f = (KEYS.has("KeyW") ? 1 : 0) - (KEYS.has("KeyS") ? 1 : 0);
+    pitch = clamp(pitch + ((KEYS.has("ArrowUp") ? 1 : 0) - (KEYS.has("ArrowDown") ? 1 : 0)) * 1.3 * dt, -1.35, 1.35);   // arrows tilt and turn, like the 3D view
     const s = (KEYS.has("KeyD") ? 1 : 0) - (KEYS.has("KeyA") ? 1 : 0);
     yaw += ((KEYS.has("ArrowRight") ? 1 : 0) - (KEYS.has("ArrowLeft") ? 1 : 0)) * 2.2 * dt;
     let mx = Math.sin(yaw) * f + Math.cos(yaw) * s, mz = -Math.cos(yaw) * f + Math.sin(yaw) * s;
@@ -968,7 +1031,7 @@ export function startShooter(V3, app) {
       if (live && d > 220) { const i = enemies.indexOf(e); enemies.splice(i, 1); toSpawn++; }
     }
     placeEnemies(now);
-    pickups(dt, now);
+    pickups(dt, now); updateSigns(dt);
     stepParticles(dt); stepTracers(dt);
     // weapon in hand: bob, recoil, kick
     recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
@@ -982,7 +1045,7 @@ export function startShooter(V3, app) {
   }
   V3.setGame(tick);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt };
+    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -996,6 +1059,8 @@ export function startShooter(V3, app) {
     clearTimeout(toastT); clearInterval(faceT); hoseOn(false);
     V3.setGame(null); X.flash(null, 0); X.lowTrees(false); X.clip(saved.near, saved.far);
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
+    scene.remove(signGroup);
+    for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
     const objs = [pts, tLines, mugs, vm, flashMesh, ...cacheMeshes.map(c => c.m)];
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
