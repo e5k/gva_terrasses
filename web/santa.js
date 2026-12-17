@@ -333,6 +333,19 @@ export function startSanta(V3, app) {
     sfx[rec ? "fanfare" : "over"]();
   }
 
+  // once on the roof (while the start screen shows): make the tiles and compile the sleigh, snowball, rocket and
+  // particle shaders, with each of them briefly in view
+  function warmUp() {
+    camera.getWorldDirection(fwd);
+    const at = camera.position.clone().addScaledVector(fwd, 120);
+    const was = santa.visible; santa.visible = true; santa.position.copy(at); santa.updateMatrixWorld();
+    const b = new THREE.Mesh(ballGeo, ballMat), r = new THREE.Mesh(rocketGeo, rocketMat);
+    b.position.copy(at); r.position.copy(at); scene.add(b, r);
+    emit(at, new THREE.Vector3(), 0xffffff, 0.01); stepParticles(0);
+    X.dirty(); X.warm();
+    scene.remove(b, r); santa.visible = was; X.dirty();
+  }
+
   // ---------------------------------------------------------------- per frame (called by view3d instead of the orbit controls)
   const qTarget = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, "YXZ");
   const aim = () => qTarget.setFromEuler(eul.set(pitch, -yaw, 0, "YXZ"));
@@ -346,7 +359,7 @@ export function startSanta(V3, app) {
       const k = Math.min(1, (now - flyIn.t0) / 2200), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       camera.position.lerpVectors(flyIn.p0, eye, e);
       camera.quaternion.slerpQuaternions(flyIn.q0, aim(), e);
-      if (k >= 1) flyIn = null;
+      if (k >= 1) { flyIn = null; warmUp(); }
     } else {
       // arrows: slow at first for fine aiming, faster the longer they are held; Shift keeps it slow
       if (KEYS.size && mode === "play") {
