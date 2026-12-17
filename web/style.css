@@ -213,3 +213,30 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .spop{position:absolute;left:var(--dx);top:-46px;white-space:nowrap;font:14px/1 var(--px);color:var(--cream);
   text-shadow:3px 3px 0 var(--orange),5px 5px 0 #031f29;animation:spop 1s steps(6) both}
 @keyframes spop{0%{transform:translate(-50%,0);opacity:1}80%{opacity:1}100%{transform:translate(-50%,-60px);opacity:0}}
+
+/* HUD: shooter button icon, and the Halloween ghost that only says no */
+#shoot3d svg{display:block}
+#ghost3d{position:relative}
+#ghost3d.no::after{content:"No.";position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
+  font:700 14px/1 system-ui,sans-serif;color:#031f29;background:var(--cream);padding:6px 10px;white-space:nowrap;animation:ghostno 1.6s steps(1) both}
+@keyframes ghostno{90%{opacity:1}100%{opacity:0}}
+
+/* street shooter (shooter.js): reuses the Santa 8-bit look; small HUD pieces only, nothing full screen */
+.santa.shoot .smap{position:absolute;right:16px;top:16px;width:150px;height:150px;image-rendering:pixelated;
+  box-shadow:0 -4px 0 0 var(--amber),0 4px 0 0 var(--amber),-4px 0 0 0 var(--amber),4px 0 0 0 var(--amber)}
+.santa.shoot .shealth{position:absolute;left:20px;bottom:22px;display:flex;flex-direction:column;gap:8px}
+.santa.shoot .shealth .sblocks i{width:16px;height:16px;background:#ff4a2a}
+.santa.shoot .shealth .sblocks i.on{opacity:1}
+.santa.shoot .shealth.low .sblocks{animation:sblink .5s steps(1) infinite}
+.santa.shoot .sweap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
+.santa.shoot .sweap b{font:400 20px/1 var(--px);color:var(--cream);text-shadow:3px 3px 0 #031f29}
+.santa.shoot .sslots{display:flex;gap:8px}
+.santa.shoot .sslots i{font:9px/1 var(--px);font-style:normal;padding:4px 6px;color:var(--amber);background:#031f29;opacity:.25}
+.santa.shoot .sslots i.have{opacity:.8}
+.santa.shoot .sslots i.on{background:var(--amber);color:#031f29;opacity:1}
+.santa.shoot .sbtnbar{bottom:auto;top:184px}
+.santa.shoot .scross{width:20px;height:20px}
+.santa.shoot .shelp{font-size:9px;line-height:1.9;color:var(--cream)}
+.santa.shoot .sface{width:min(376px,72vw)}
+.santa .spop.big{font-size:20px}
+.santa .spop.small{font-size:10px;top:-80px}

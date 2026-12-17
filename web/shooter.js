@@ -1,0 +1,1011 @@
+// "Genève libre !" street shooter: on foot through the 3D city from Plainpalais, endless waves of blocky cartoon Nazi
+// villains (le Chef, SS, skinheads). Beer on café terraces heals; two special weapons are hidden at L'Usine (place des
+// Volontaires) and L'Écurie (rue de Montbrillant). An original game in the old-school shooter genre, same 8-bit look
+// as the Santa mode. Plugs into view3d.js through setGame()/gameCtx(); loaded only when the game is opened.
+//
+// Performance (lessons from santa.js): no CSS overlays or filters over the canvas (the hit flash and scanlines are in
+// the WebGL ink pass), villains/mugs are instanced, nothing in the city is rebuilt while you walk or turn.
+
+import { toLV95 } from "./view3d.js";
+
+const START = [6.14185, 46.19745];                   // lon/lat: north end of the Plaine de Plainpalais
+const CACHES = [                                     // LV95 address points (SITG atlas culturel)
+  { id: "amp", at: [2499490, 1117785], name: "AMPLI-CANON", where: "L'USINE" },
+  { id: "jet", at: [2499913, 1118648], name: "JET D'EAU", where: "L'ECURIE" },
+];
+const EYE = 1.65, BODY_R = 0.4, WALK = 6, RUN = 11;  // m, m/s
+const FOG = [260, 1400];
+const BEST_KEY = "shoot-best", MUTE_KEY = "santa-mute";
+const PAL = { abyss: 0x031f29, cream: 0xf5e9cf, amber: 0xedb957, orange: 0xb84e25, teal: 0x266c6a, steel: 0x406891 };
+
+// villains: hp in hits of the pistol, speed m/s, shooting range m, seconds between shots, damage, points (x100)
+const TYPES = {
+  chef: { hp: 7, speed: 3.0, range: 45, rof: 0.8, dmg: 8, pts: 5, label: "LE CHEF" },
+  ss:   { hp: 3, speed: 3.6, range: 40, rof: 1.3, dmg: 6, pts: 2, label: "SS" },
+  skin: { hp: 2, speed: 6.0, melee: 1.7, rof: 1.0, dmg: 6, pts: 1, label: "SKIN" },
+};
+const WEAPONS = {
+  pistol: { name: "PETOIRE", cool: 0.28 },
+  amp:    { name: "AMPLI-CANON", cool: 0.9, max: 12, regen: 6 },     // charges, +1 every regen s
+  jet:    { name: "JET D'EAU", max: 100, use: 22, refill: 9 },       // tank %, %/s firing, %/s refill
+};
+
+export function startShooter(V3, app) {
+  const X = V3.gameCtx(), { THREE, scene, camera, controls, canvas } = X;
+  const stage = app.stage;
+  const groundAt = X.groundAt;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ================================================================ walkable grid (1 m), from the drawn city
+  // code per cell: 0 street, 1..180 building (height above ground, m), 181+i bridge i, 255 water / outside
+  const { W, H, R, cls } = X.grid, SX = Math.floor(W * R), SZ = Math.floor(H * R);
+  const occ = new Uint8Array(SX * SZ);
+  function fill(rings, val) {        // even-odd scanline fill of cell centres
+    let z0 = Infinity, z1 = -Infinity;
+    for (const r of rings) for (let k = 1; k < r.length; k += 2) { z0 = Math.min(z0, r[k]); z1 = Math.max(z1, r[k]); }
+    const xs = [];
+    for (let row = Math.max(0, Math.floor(z0)); row <= Math.min(SZ - 1, Math.ceil(z1)); row++) {
+      const z = row + 0.5; xs.length = 0;
+      for (const r of rings) {
+        const n = r.length;
+        for (let a = 0, b = n - 2; a < n; b = a, a += 2) {
+          const za = r[a + 1], zb = r[b + 1];
+          if ((za > z) !== (zb > z)) xs.push(r[a] + (z - za) / (zb - za) * (r[b] - r[a]));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const c0 = Math.max(0, Math.ceil(xs[k] - 0.5)), c1 = Math.min(SX - 1, Math.floor(xs[k + 1] - 0.5));
+        for (let c = c0; c <= c1; c++) occ[row * SX + c] = val;
+      }
+    }
+  }
+  for (let r = 0; r < SZ; r++) {     // water from the 4 m class grid
+    const cr = Math.min(H - 1, Math.floor(r / R)) * W;
+    for (let c = 0; c < SX; c++) if (cls[cr + Math.min(W - 1, Math.floor(c / R))] === 3) occ[r * SX + c] = 255;
+  }
+  for (const [base, top, rings] of X.blocks) fill(rings, clamp(Math.round(top - base), 1, 180));
+  const BR = X.bridges.slice(0, 74);
+  BR.forEach(([, , rings], i) => fill(rings, 181 + i));
+  const code = (x, z) => (x < 0 || z < 0 || x >= SX || z >= SZ) ? 255 : occ[(z | 0) * SX + (x | 0)];
+  const walk = c => c === 0 || (c > 180 && c < 255);
+  const free = (x, z) => walk(code(x, z));
+  function surfaceAt(x, z) {
+    const c = code(x, z), g = groundAt(x, z);
+    return c > 180 && c < 255 ? Math.max(g, BR[c - 181][1]) : g;
+  }
+  // blocked by a wall or the ground at height y?
+  function solid(x, z, y) {
+    const c = code(x, z);
+    if (c >= 1 && c <= 180) return y < groundAt(x, z) + c;
+    return y < surfaceAt(x, z) - 0.05 || (c === 255 && y < groundAt(x, z) - 0.5);
+  }
+  // first wall along a ray (distance, or max)
+  function wallHit(o, d, max) {
+    for (let t = 0.3; t < max; t += 0.5) if (solid(o.x + d.x * t, o.z + d.z * t, o.y + d.y * t)) return t;
+    return max;
+  }
+  function los(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz), n = Math.ceil(L / 0.8);
+    for (let k = 1; k < n; k++) { const f = k / n; if (solid(a.x + dx * f, a.z + dz * f, a.y + dy * f)) return false; }
+    return true;
+  }
+
+  // coarse 2 m grid: passable cells, the part reachable from the start, and a flow field towards the player
+  const CW = SX >> 1, CH = SZ >> 1, pass = new Uint8Array(CW * CH);
+  for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
+    const i = 2 * r * SX + 2 * c;
+    pass[r * CW + c] = (walk(occ[i]) + walk(occ[i + 1]) + walk(occ[i + SX]) + walk(occ[i + SX + 1])) >= 2 ? 1 : 0;
+  }
+  const [sx0, sz0] = X.lv95ToScene(...toLV95(...START));
+  const reach = new Uint8Array(CW * CH);
+  function nearestPass(x, z, max = 80) {   // nearest passable coarse cell centre (scene coords)
+    const c0 = x >> 1, r0 = z >> 1;
+    for (let d = 0; d < max; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
+      if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
+      const c = c0 + dc, r = r0 + dr;
+      if (c >= 0 && r >= 0 && c < CW && r < CH && pass[r * CW + c]) return [c * 2 + 1, r * 2 + 1];
+    }
+    return [x, z];
+  }
+  {
+    const [x, z] = nearestPass(sx0, sz0), q = new Int32Array(CW * CH); let h = 0, t = 0;
+    const s = (z >> 1) * CW + (x >> 1); reach[s] = 1; q[t++] = s;
+    while (h < t) {
+      const i = q[h++], c = i % CW, r = (i / CW) | 0;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= CW || rr >= CH) continue;
+        const j = rr * CW + cc; if (!reach[j] && pass[j]) { reach[j] = 1; q[t++] = j; }
+      }
+    }
+  }
+  const reachAt = (x, z) => { const c = x >> 1, r = z >> 1; return c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c] === 1; };
+  function nearestReach(x, z, max = 120) {
+    const c0 = x >> 1, r0 = z >> 1;
+    for (let d = 0; d < max; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
+      if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
+      const c = c0 + dc, r = r0 + dr;
+      if (c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c]) return [c * 2 + 1, r * 2 + 1];
+    }
+    return [x, z];
+  }
+  const FB = 160, flow = new Int16Array(FB * FB), fq = new Int32Array(FB * FB);   // 320 m box round the player
+  let fc0 = 0, fr0 = 0;
+  function updateFlow(px, pz) {
+    fc0 = (px >> 1) - FB / 2; fr0 = (pz >> 1) - FB / 2; flow.fill(-1);
+    const pc = (px >> 1) - fc0, pr = (pz >> 1) - fr0; let h = 0, t = 0;
+    flow[pr * FB + pc] = 0; fq[t++] = pr * FB + pc;
+    while (h < t) {
+      const i = fq[h++], c = i % FB, r = (i / FB) | 0, d = flow[i] + 1;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= FB || rr >= FB) continue;
+        const j = rr * FB + cc, gc = cc + fc0, gr = rr + fr0;
+        if (flow[j] >= 0 || gc < 0 || gr < 0 || gc >= CW || gr >= CH || !pass[gr * CW + gc]) continue;
+        if (dr && dc && (!pass[(gr - dr) * CW + gc] || !pass[gr * CW + gc - dc])) continue;   // no corner cutting
+        flow[j] = d; fq[t++] = j;
+      }
+    }
+  }
+  function flowDir(x, z, out) {        // unit direction down the flow field, or null outside it
+    const c = (x >> 1) - fc0, r = (z >> 1) - fr0;
+    if (c < 3 || r < 3 || c >= FB - 3 || r >= FB - 3) return null;
+    // own cell off the field (a wall corner): look a little further for the way back onto it
+    const own = flow[r * FB + c], k = own < 0 ? 3 : 1;
+    let best = own < 0 ? 1e9 : own, bc = 0, br = 0;
+    for (let dr = -k; dr <= k; dr++) for (let dc = -k; dc <= k; dc++) {
+      const v = flow[(r + dr) * FB + c + dc]; if (v >= 0 && v + (k > 1 ? Math.hypot(dr, dc) : 0) < best) { best = v + (k > 1 ? Math.hypot(dr, dc) : 0); bc = dc; br = dr; }
+    }
+    if (!bc && !br) return null;
+    const tx = (c + bc + fc0) * 2 + 1 - x, tz = (r + br + fr0) * 2 + 1 - z, L = Math.hypot(tx, tz) || 1;
+    out.x = tx / L; out.z = tz / L; return out;
+  }
+
+  // ================================================================ voxel models (one merged geometry per part)
+  const COL = {
+    coat: 0x56604c, coatD: 0x3d4536, black: 0x15181a, blackL: 0x2a2f33, skin: 0xf0c49c, skinD: 0xcf9a72, hair: 0x14100c,
+    silver: 0xc9ced2, red: 0xc23a22, redD: 0x8e2416, white: 0xf4f1e8, belt: 0x4a3220, jeans: 0x9dbbd4, cuff: 0xd2e1ee,
+    oxblood: 0x5a1418, stitch: 0xe8c23a, stub: 0xb8987c, gun: 0x2b2d2f, gunL: 0x55595c, amber: PAL.amber, cream: PAL.cream,
+    foam: 0xfbf3df, beer: 0xe0a028, glass: 0xc8dde0, teal: PAL.teal, steel: PAL.steel, tolex: 0x1c1c1c, orange: PAL.orange,
+  };
+  // the old blocky cross, as 5x5 voxels on a white square: stylised, pixel-art, never a crisp emblem
+  const CROSS = ["X.XXX", "X.X..", "XXXXX", "..X.X", "XXX.X"];
+  function vox(list) {               // [x0,y0,z0,x1,y1,z1,colour] -> non-indexed geometry with vertex colours
+    const P = [], N = [], Cc = [], c3 = new THREE.Color();
+    const F = [[0, [1, 0, 0]], [0, [-1, 0, 0]], [1, [0, 1, 0]], [1, [0, -1, 0]], [2, [0, 0, 1]], [2, [0, 0, -1]]];
+    for (const [x0, y0, z0, x1, y1, z1, col] of list) {
+      c3.set(col); const lo = [x0, y0, z0], hi = [x1, y1, z1];
+      for (const [ax, n] of F) {
+        const s = n[ax] > 0 ? hi : lo, u = (ax + 1) % 3, v = (ax + 2) % 3, q = [];
+        for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const p = [0, 0, 0]; p[ax] = s[ax]; p[u] = a ? hi[u] : lo[u]; p[v] = b ? hi[v] : lo[v]; q.push(p); }
+        const tri = n[ax] > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+        for (const k of tri) { P.push(...q[k]); N.push(...n); Cc.push(c3.r, c3.g, c3.b); }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(Cc, 3));
+    g.computeBoundingSphere(); return g;
+  }
+  // a cross patch on a plane facing +z (front) or -x (left arm outer side), centred at (cx, cy, cz)
+  function crossPatch(cx, cy, cz, size, face) {
+    const out = [], p = size / 5, t = 0.006;
+    if (face === "z") out.push([cx - size / 2 - p * 0.6, cy - size / 2 - p * 0.6, cz, cx + size / 2 + p * 0.6, cy + size / 2 + p * 0.6, cz + t, COL.white]);
+    else out.push([cx - t, cy - size / 2 - p * 0.6, cz - size / 2 - p * 0.6, cx, cy + size / 2 + p * 0.6, cz + size / 2 + p * 0.6, COL.white]);
+    CROSS.forEach((row, r) => [...row].forEach((ch, c) => {
+      if (ch !== "X") return;
+      const a = -size / 2 + c * p, b = size / 2 - (r + 1) * p;
+      if (face === "z") out.push([cx + a, cy + b, cz + t, cx + a + p, cy + b + p, cz + 2 * t, COL.black]);
+      else out.push([cx - 2 * t, cy + b, cz - a - p, cx - t, cy + b + p, cz - a, COL.black]);
+    }));
+    return out;
+  }
+  const armband = (y) => [[-0.405, y, -0.075, -0.235, y + 0.09, 0.075, COL.red], ...crossPatch(-0.405, y + 0.045, 0, 0.06, "x")];
+  const gunArm = sleeve => [[0.25, 1.26, -0.05, 0.39, 1.42, 0.38, sleeve], [0.27, 1.27, 0.38, 0.37, 1.39, 0.46, COL.skin],
+    [0.285, 1.33, 0.3, 0.355, 1.42, 0.82, COL.gun], [0.29, 1.22, 0.38, 0.35, 1.33, 0.46, COL.gun]];
+  const face = (z = 0.15) => [[-0.09, 1.62, z, -0.04, 1.665, z + 0.012, COL.black], [0.04, 1.62, z, 0.09, 1.665, z + 0.012, COL.black],
+    [-0.02, 1.57, z, 0.02, 1.62, z + 0.03, COL.skinD]];
+  const MODELS = {
+    chef: {
+      body: [
+        [-0.27, 0.42, -0.15, 0.27, 1.47, 0.15, COL.coat],                    // long leather coat
+        [-0.275, 0.98, -0.155, 0.275, 1.05, 0.155, COL.belt],
+        [-0.02, 0.45, 0.15, 0.02, 1.4, 0.16, COL.coatD],                      // coat opening
+        [0.05, 1.2, 0.15, 0.09, 1.24, 0.165, COL.silver], [0.05, 1.08, 0.15, 0.09, 1.12, 0.165, COL.silver],
+        [-0.39, 0.97, -0.07, -0.25, 1.45, 0.07, COL.coat], [-0.38, 0.88, -0.06, -0.26, 0.97, 0.06, COL.skin],   // left arm
+        ...armband(1.24), ...gunArm(COL.coat),
+        [-0.17, 1.44, -0.16, 0.17, 1.5, 0.16, COL.coatD],                     // collar
+        [-0.15, 1.47, -0.15, 0.15, 1.77, 0.15, COL.skin], ...face(),
+        [-0.155, 1.7, -0.155, 0.155, 1.78, 0.12, COL.hair],                   // hair, side parting
+        [-0.155, 1.66, 0.12, 0.0, 1.76, 0.165, COL.hair], [-0.155, 1.62, 0.12, -0.08, 1.66, 0.165, COL.hair],
+        [-0.05, 1.53, 0.15, 0.05, 1.575, 0.17, COL.hair],                     // the little square moustache
+        [-0.19, 1.77, -0.2, 0.19, 1.86, 0.2, COL.coat], [-0.2, 1.86, -0.22, 0.2, 1.92, 0.21, COL.coat],   // peaked cap
+        [-0.17, 1.75, 0.15, 0.17, 1.79, 0.29, COL.black], [-0.2, 1.81, 0.19, 0.2, 1.835, 0.205, COL.silver],
+        [-0.04, 1.84, 0.205, 0.04, 1.9, 0.215, COL.silver],
+      ],
+      leg: [[-0.1, -0.9, -0.1, 0.1, 0, 0.1, COL.coatD], [-0.11, -0.9, -0.11, 0.11, -0.45, 0.11, COL.black], [-0.11, -0.9, -0.11, 0.11, -0.82, 0.2, COL.black]],
+    },
+    ss: {
+      body: [
+        [-0.25, 0.88, -0.14, 0.25, 1.46, 0.14, COL.black],
+        [-0.255, 0.97, -0.145, 0.255, 1.03, 0.145, COL.blackL], [-0.04, 0.975, 0.145, 0.04, 1.025, 0.155, COL.silver],
+        [-0.02, 1.05, 0.14, 0.02, 1.42, 0.15, COL.blackL],
+        [-0.39, 0.97, -0.07, -0.25, 1.45, 0.07, COL.black], [-0.38, 0.88, -0.06, -0.26, 0.97, 0.06, COL.skin],
+        ...armband(1.24), ...gunArm(COL.black),
+        [-0.16, 1.43, -0.15, 0.16, 1.5, 0.15, COL.black],
+        [-0.13, 1.44, 0.15, -0.06, 1.49, 0.16, COL.silver], [0.06, 1.44, 0.15, 0.13, 1.49, 0.16, COL.silver],   // collar tabs
+        [-0.15, 1.47, -0.15, 0.15, 1.77, 0.15, COL.skin], ...face(),
+        [-0.06, 1.54, 0.15, 0.06, 1.56, 0.16, COL.skinD],
+        [-0.18, 1.7, -0.19, 0.18, 1.92, 0.18, COL.blackL], [-0.2, 1.68, -0.22, 0.2, 1.72, 0.19, COL.blackL],    // helmet
+        [-0.205, 1.62, -0.22, -0.18, 1.72, 0.1, COL.blackL], [0.18, 1.62, -0.22, 0.205, 1.72, 0.1, COL.blackL],
+      ],
+      leg: [[-0.1, -0.9, -0.1, 0.1, 0, 0.1, COL.black], [-0.11, -0.9, -0.11, 0.11, -0.42, 0.11, COL.blackL], [-0.11, -0.9, -0.11, 0.11, -0.82, 0.2, COL.blackL]],
+    },
+    skin: {
+      body: [
+        [-0.25, 0.9, -0.13, 0.25, 1.45, 0.13, COL.red],                       // red shirt
+        [-0.17, 0.9, 0.13, -0.12, 1.45, 0.14, COL.black], [0.12, 0.9, 0.13, 0.17, 1.45, 0.14, COL.black],   // braces
+        ...crossPatch(0, 1.24, 0.14, 0.15, "z"),
+        [-0.39, 1.27, -0.07, -0.25, 1.45, 0.07, COL.red], [-0.38, 0.92, -0.06, -0.26, 1.27, 0.06, COL.skin],
+        [-0.395, 0.85, -0.075, -0.245, 0.95, 0.075, COL.skinD],               // fists
+        [0.25, 1.27, -0.07, 0.39, 1.45, 0.07, COL.red], [0.26, 1.18, -0.06, 0.38, 1.3, 0.3, COL.skin], [0.245, 1.16, 0.28, 0.395, 1.3, 0.42, COL.skinD],
+        [-0.14, 1.45, -0.14, 0.14, 1.5, 0.14, COL.skin],
+        [-0.15, 1.47, -0.15, 0.15, 1.75, 0.15, COL.skin], ...face(),
+        [-0.12, 1.665, 0.15, -0.03, 1.69, 0.165, COL.skinD], [0.03, 1.665, 0.15, 0.12, 1.69, 0.165, COL.skinD],   // angry brows
+        [-0.06, 1.53, 0.15, 0.06, 1.55, 0.16, COL.redD],
+        [-0.152, 1.72, -0.152, 0.152, 1.755, 0.152, COL.stub],                // stubble
+      ],
+      leg: [[-0.1, -0.9, -0.1, 0.1, 0, 0.1, COL.jeans], [-0.115, -0.6, -0.115, 0.115, -0.53, 0.115, COL.cuff],
+        [-0.12, -0.9, -0.12, 0.12, -0.6, 0.12, COL.oxblood], [-0.12, -0.9, -0.12, 0.12, -0.82, 0.24, COL.oxblood],
+        [-0.125, -0.885, -0.125, 0.125, -0.87, 0.245, COL.stitch]],
+    },
+  };
+  const mats = [];
+  function toon(extra = {}) {         // Lambert with emissive scaled by the vertex colour, so villains read at night
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x4a4a4a, ...extra });
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;", "vec3 totalEmissiveRadiance = emissive * vColor.rgb;"); };
+    mats.push(m); return m;
+  }
+  const vMat = toon();
+  const MAXE = 32, kinds = {};
+  for (const [k, m] of Object.entries(MODELS)) {
+    const body = new THREE.InstancedMesh(vox(m.body), vMat, MAXE), legs = new THREE.InstancedMesh(vox(m.leg), vMat, MAXE * 2);
+    for (const o of [body, legs]) {
+      o.count = 0; o.frustumCulled = false; o.castShadow = true;
+      o.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(o.instanceMatrix.count * 3).fill(1), 3);
+      scene.add(o);
+    }
+    kinds[k] = { body, legs };
+  }
+
+  // beer mugs on café terraces (instanced), the two hidden weapons, the weapon in your hands
+  const mug = vox([[-0.12, 0, -0.12, 0.12, 0.3, 0.12, COL.beer], [-0.13, 0.28, -0.13, 0.13, 0.38, 0.13, COL.foam],
+    [0.12, 0.06, -0.03, 0.2, 0.09, 0.03, COL.glass], [0.17, 0.06, -0.03, 0.2, 0.24, 0.03, COL.glass], [0.12, 0.21, -0.03, 0.2, 0.24, 0.03, COL.glass],
+    [-0.125, 0, -0.125, 0.125, 0.03, 0.125, COL.glass]]);
+  const MAXM = 48, mugs = new THREE.InstancedMesh(mug, toon(), MAXM);
+  mugs.count = 0; mugs.frustumCulled = false; scene.add(mugs);
+  const ampModel = [[-0.3, 0, -0.18, 0.3, 0.46, 0.18, COL.tolex], [-0.26, 0.05, 0.18, 0.26, 0.33, 0.19, COL.cream],
+    [-0.26, 0.37, 0.18, 0.26, 0.43, 0.19, COL.amber], ...[-0.18, -0.06, 0.06, 0.18].map(x => [x - 0.02, 0.38, 0.19, x + 0.02, 0.42, 0.21, COL.black]),
+    [-0.12, 0.46, -0.03, 0.12, 0.5, 0.03, COL.gunL]];
+  const jetModel = [[-0.12, 0, -0.32, 0.12, 0.26, 0.2, COL.teal], [-0.125, 0.1, -0.325, 0.125, 0.14, 0.205, COL.cream],
+    [-0.035, 0.09, 0.2, 0.035, 0.16, 0.6, COL.steel], [-0.05, 0.08, 0.56, 0.05, 0.17, 0.62, COL.gunL], [-0.04, 0.26, -0.1, 0.04, 0.34, 0.02, COL.gun]];
+  const cacheMeshes = CACHES.map(c => {
+    const [x0, z0] = X.lv95ToScene(...c.at), [x, z] = nearestReach(Math.round(x0), Math.round(z0));
+    const m = new THREE.Mesh(vox(c.id === "amp" ? ampModel : jetModel), toon({ emissive: 0x6a6a6a }));
+    m.scale.setScalar(2); m.position.set(x, groundAt(x, z) + 0.6, z); m.castShadow = true;
+    scene.add(m); return { ...c, m, x, z };
+  });
+  // weapons in hand (camera space: x right, y up, -z ahead)
+  const VM = {
+    pistol: vox([[-0.025, -0.03, -0.24, 0.025, 0.025, 0, COL.gun], [-0.02, -0.15, -0.06, 0.02, -0.03, 0, COL.gunL],
+      [-0.035, -0.2, -0.07, 0.035, -0.1, 0.03, COL.skin], [-0.008, 0.025, -0.23, 0.008, 0.04, -0.21, COL.gunL]]),
+    amp: vox([[-0.11, -0.08, -0.22, 0.11, 0.08, 0, COL.tolex], [-0.09, -0.06, -0.225, 0.09, 0.045, -0.22, COL.cream],
+      [-0.09, 0.05, -0.225, 0.09, 0.07, -0.22, COL.amber], [-0.04, -0.2, -0.08, 0.04, -0.08, 0.0, COL.skin]]),
+    jet: vox([[-0.05, -0.06, -0.12, 0.05, 0.05, 0.12, COL.teal], [-0.052, -0.02, -0.122, 0.052, 0.0, 0.122, COL.cream],
+      [-0.015, -0.02, -0.4, 0.015, 0.015, -0.12, COL.steel], [-0.02, -0.025, -0.42, 0.02, 0.02, -0.39, COL.gunL],
+      [-0.035, -0.17, -0.05, 0.035, -0.06, 0.04, COL.skin]]),
+  };
+  const vmMat = toon({ emissive: 0x555555 });
+  const vm = new THREE.Mesh(VM.pistol, vmMat); vm.renderOrder = 9; scene.add(vm);
+  const flashMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
+  flashMesh.visible = false; scene.add(flashMesh); mats.push(flashMesh.material);
+
+  // ================================================================ particles: square points = little cubes
+  const NP = 2500, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), P = [];
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
+  const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.16, sizeAttenuation: true, vertexColors: true }));
+  pts.frustumCulled = false; scene.add(pts); mats.push(pts.material);
+  const cTmp = new THREE.Color();
+  function emit(x, y, z, vx, vy, vz, col, life, grav = 9.8, bounce = true) {
+    if (P.length < NP) P.push({ x, y, z, vx, vy, vz, c: cTmp.set(col).clone(), t: 0, life, grav, bounce });
+  }
+  const sph = () => { const a = rnd(0, Math.PI * 2), u = rnd(-1, 1), s = Math.sqrt(1 - u * u); return [Math.cos(a) * s, u, Math.sin(a) * s]; };
+  function burst(x, y, z, cols, n = 60, sp = 5) {
+    for (let k = 0; k < n; k++) { const [a, b, c] = sph(); emit(x, y + rnd(0, 1.7), z, a * sp * rnd(0.3, 1), Math.abs(b) * sp * rnd(0.5, 1.4), c * sp * rnd(0.3, 1), cols[(Math.random() * cols.length) | 0], rnd(0.8, 1.6)); }
+  }
+  function stepParticles(dt) {
+    let n = 0;
+    for (let k = P.length - 1; k >= 0; k--) {
+      const q = P[k]; q.t += dt;
+      if (q.t >= q.life) { P[k] = P[P.length - 1]; P.pop(); continue; }
+      q.vy -= q.grav * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+      if (q.bounce && q.vy < 0) { const g = surfaceAt(q.x, q.z) + 0.08; if (q.y < g) { q.y = g; q.vy *= -0.3; q.vx *= 0.6; q.vz *= 0.6; } }
+    }
+    for (const q of P) {
+      pPos[n * 3] = q.x; pPos[n * 3 + 1] = q.y; pPos[n * 3 + 2] = q.z;
+      pCol[n * 3] = q.c.r; pCol[n * 3 + 1] = q.c.g; pCol[n * 3 + 2] = q.c.b; n++;
+    }
+    pGeo.setDrawRange(0, n);
+    pGeo.attributes.position.needsUpdate = pGeo.attributes.color.needsUpdate = true;
+  }
+  // enemy tracers: short-lived line segments
+  const NT = 24, tPos = new Float32Array(NT * 6), tracers = [];
+  const tGeo = new THREE.BufferGeometry(); tGeo.setAttribute("position", new THREE.BufferAttribute(tPos, 3));
+  const tLines = new THREE.LineSegments(tGeo, new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false }));
+  tLines.frustumCulled = false; scene.add(tLines); mats.push(tLines.material);
+  function tracer(a, b) { if (tracers.length >= NT) tracers.shift(); tracers.push({ a: a.clone(), b: b.clone(), t: 0 }); }
+  function stepTracers(dt) {
+    for (let k = tracers.length - 1; k >= 0; k--) if ((tracers[k].t += dt) > 0.07) tracers.splice(k, 1);
+    tracers.forEach((s, k) => { tPos.set([s.a.x, s.a.y, s.a.z, s.b.x, s.b.y, s.b.z], k * 6); });
+    tGeo.setDrawRange(0, tracers.length * 2); tGeo.attributes.position.needsUpdate = true;
+  }
+  X.dirty();
+
+  // ================================================================ sound (WebAudio, made on the fly)
+  let ac = null, master = null, muted = localStorage.getItem(MUTE_KEY) === "1";
+  function audio() {
+    if (ac) return ac;
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination); } catch { ac = null; }
+    return ac;
+  }
+  let noiseBuf = null;
+  function noiseSrc() {
+    if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const s = ac.createBufferSource(); s.buffer = noiseBuf; return s;
+  }
+  function noise(dur, f0, f1, q, gain, type = "bandpass", pan = 0, at = 0) {
+    if (!audio()) return;
+    const t = ac.currentTime + at, s = noiseSrc(), f = ac.createBiquadFilter(), g = ac.createGain(), p = ac.createStereoPanner();
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); p.pan.value = pan;
+    s.connect(f).connect(g).connect(p).connect(master); s.start(t); s.stop(t + dur);
+  }
+  function tone(freq, dur, gain, type = "square", at = 0, pan = 0, f1 = freq) {
+    if (!audio()) return;
+    const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(), p = ac.createStereoPanner();
+    o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    p.pan.value = pan; o.connect(g).connect(p).connect(master); o.start(t); o.stop(t + dur + 0.02);
+  }
+  let fuzz = null;
+  function powerChord() {              // a distorted E5 through a little fuzz: the Ampli-canon
+    if (!audio()) return;
+    if (!fuzz) {
+      fuzz = ac.createWaveShaper(); const n = 1024, cv = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const x = i / n * 2 - 1; cv[i] = Math.tanh(6 * x); }
+      fuzz.curve = cv; const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200; fuzz.connect(lp).connect(master);
+    }
+    const t = ac.currentTime, g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    g.connect(fuzz);
+    for (const f of [82.4, 123.5, 164.8]) { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = rnd(-8, 8); o.connect(g); o.start(t); o.stop(t + 1.15); }
+  }
+  let hose = null;
+  function hoseOn(on) {                // looping hiss while the Jet d'eau runs
+    if (!audio()) return;
+    if (on && !hose) {
+      const s = noiseSrc(), f = ac.createBiquadFilter(), g = ac.createGain(); s.loop = true;
+      f.type = "bandpass"; f.frequency.value = 1400; f.Q.value = 0.6; g.gain.value = 0.18;
+      s.connect(f).connect(g).connect(master); s.start(); hose = { s, g };
+    } else if (!on && hose) { hose.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); hose.s.stop(ac.currentTime + 0.2); hose = null; }
+  }
+  const sfx = {
+    pistol() { noise(0.14, 2400, 300, 0.9, 0.7); tone(180, 0.09, 0.18, "square", 0, 0, 60); },
+    enemyShot(vol, pan) { noise(0.12, 1800, 500, 1.1, 0.5 * vol, "bandpass", pan); },
+    hit() { tone(880, 0.05, 0.12); },
+    kill() { [523, 392, 262, 131].forEach((f, k) => tone(f, 0.09, 0.14, "square", k * 0.06)); noise(0.3, 900, 120, 0.7, 0.4, "lowpass"); },
+    hurt() { tone(160, 0.22, 0.2, "square", 0, 0, 55); noise(0.1, 600, 200, 1, 0.3, "lowpass"); },
+    punch(pan) { noise(0.08, 500, 120, 1.2, 0.6, "lowpass", pan); },
+    gulp() { [180, 150, 170].forEach((f, k) => tone(f, 0.1, 0.18, "sine", k * 0.14, 0, f * 0.6)); tone(95, 0.45, 0.16, "sawtooth", 0.5, 0, 70); },
+    empty() { tone(1400, 0.03, 0.06); },
+    over() { [659, 523, 392, 262].forEach((f, k) => tone(f, 0.22, 0.16, "square", k * 0.2)); },
+    fanfare() {
+      [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, k) => tone(f, 0.11, 0.18, "square", k * 0.075));
+      for (const f of [1047, 1319, 1568]) tone(f, 0.55, 0.1, "square", 0.55);
+    },
+    wave() { [392, 523, 659].forEach((f, k) => tone(f, 0.14, 0.14, "square", k * 0.12)); },
+  };
+
+  // ================================================================ overlay (small DOM pieces, nothing full screen)
+  const el = document.createElement("div");
+  el.id = "shooter"; el.className = "santa shoot";
+  el.innerHTML = `
+    <div class="sbar">
+      <div class="scol"><span class="slab">SCORE</span><b class="sscore">000000</b></div>
+      <div class="scol"><span class="slab">VAGUE</span><b class="swave">1</b></div>
+      <div class="scol"><span class="slab">HI-SCORE</span><b class="shi">000000</b></div>
+    </div>
+    <canvas class="smap" width="150" height="150"></canvas>
+    <div class="shealth"><span class="slab">SANTE</span><span class="sblocks hp">${"<i></i>".repeat(10)}</span></div>
+    <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots"><i data-w="pistol">1</i><i data-w="amp">2</i><i data-w="jet">3</i></span></div>
+    <div class="sbtnbar"><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
+    <div class="scross"></div>
+    <div class="sperf" hidden></div>
+    <div class="sbanner" hidden></div>
+    <div class="spops"></div>
+    <div class="scard hud"></div>`;
+  stage.appendChild(el);
+  document.body.classList.add("santa-on");
+  const q = s => el.querySelector(s);
+  const best = () => +(localStorage.getItem(BEST_KEY) || 0);
+  function muteLabel() { q(".smute").textContent = muted ? "SOUND OFF" : "SOUND ON"; }
+  muteLabel();
+  q(".smute").addEventListener("click", e => {
+    e.stopPropagation(); muted = !muted; localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); muteLabel();
+    if (master) master.gain.value = muted ? 0 : 0.5;
+  });
+  q(".squit").addEventListener("click", e => { e.stopPropagation(); stop(); });
+  let faceT = 0;
+  function card(html, buttons) {
+    const c = q(".scard");
+    c.innerHTML = `${html}<div class="sbtns">${buttons.map(([t, a, cls]) => `<button class="sbtn ${cls || ""}" data-a="${a}" type="button">${t}</button>`).join("")}</div>`;
+    c.hidden = false;
+    clearInterval(faceT);
+    const fc = c.querySelector(".sface");
+    if (fc) { let k = 0; drawFaces(fc, 0); faceT = setInterval(() => drawFaces(fc, ++k), 380); }
+  }
+  q(".scard").addEventListener("click", e => {
+    const b = e.target.closest("[data-a]"); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.a === "play") { if (ready) newGame(); }
+    else if (b.dataset.a === "resume") resume();
+    else if (b.dataset.a === "quit") stop();
+  });
+  let toastT = 0;
+  function banner(big, small = "", ms = 2200, cls = "") {
+    const t = q(".sbanner");
+    t.className = `sbanner ${cls}`; t.innerHTML = `<b>${big}</b>${small ? `<span>${small}</span>` : ""}`;
+    t.hidden = false; void t.offsetWidth; t.classList.add("go");
+    clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
+  }
+  const WORDS = ["PAF!", "BIM!", "ADIEU!", "DEHORS!", "VA-T'EN!", "KAPUTT!", "BOUM!", "ZACK!"];
+  function pop(text, cls = "") {
+    const d = document.createElement("div"); d.className = `spop ${cls}`; d.textContent = text;
+    d.style.setProperty("--dx", `${rnd(-60, 60)}px`);
+    q(".spops").appendChild(d); setTimeout(() => d.remove(), 1100);
+  }
+
+  // pixel portraits for the start screen (16x16 each, drawn in code)
+  const FACES = {
+    chef: ["....gggggggg....", "...gggggggggg...", "..ggggyyyygggg..", "..gggggggggggg..", ".kkkkkkkkkkkkkk.", "...hhhhhhhsss...",
+      "...hhhhsssssss..", "...hhsssssssss..", "...skksssskkss..", "...ssssssssss...", "...sssssSssss....", "....ssskkkss....",
+      "....ssssssss....", ".....ssssss.....", "...gggyggyggg....", "..gggggggggggg.."],
+    ss: ["................", ".....kkkkkk.....", "...kkkkkkkkkk...", "..kkkkkkkkkkkk..", "..kkkkkkkkkkkk..", ".kkkkkkkkkkkkkk.",
+      ".kkssssssssssKk.", "..ksssssssssk...", "...skksssskks...", "...ssssssssss...", "...sssssSssss...", "....ssssssss....",
+      "....sssSSsss....", ".....ssssss.....", "...kkykkkkykk...", "..kkkkkkkkkkkk.."],
+    skin: ["................", ".....tttttt.....", "....tttttttt....", "...tsssssssst...", "...ssssssssss...", "...SSSssssSSS...",
+      "...skksssskks...", "...ssssssssss...", "...sssssSssss...", "....ssssssss....", "....ssRRRRss....", "....ssssssss....",
+      ".....ssssss.....", "..rkrrrrrrrrkr..", ".rrkrrwwwrrkrr..", ".rrkrrwkwrrkrr.."],
+  };
+  const FC = { g: "#56604c", y: "#c9ced2", k: "#15181a", K: "#2a2f33", h: "#14100c", s: "#f0c49c", S: "#cf9a72", t: "#b8987c", r: "#c23a22", R: "#8e2416", w: "#f4f1e8" };
+  function drawFaces(cv, k) {
+    const g = cv.getContext("2d"), u = 6; g.clearRect(0, 0, cv.width, cv.height);
+    Object.values(FACES).forEach((rows, i) => {
+      const ox = 16 + i * 120, oy = 10 + ((k + i) % 2) * 4;
+      rows.forEach((row, r) => [...row.slice(0, 16)].forEach((ch, c) => { if (FC[ch]) { g.fillStyle = FC[ch]; g.fillRect(ox + c * u, oy + r * u, u, u); } }));
+    });
+    g.font = "10px 'Press Start 2P', monospace"; g.fillStyle = "#edb957"; g.textAlign = "center";
+    ["LE CHEF", "SS", "SKIN"].forEach((t, i) => g.fillText(t, 16 + i * 120 + 48, 124));
+  }
+
+  // minimap: the walkable grid painted once (2 m a pixel), drawn rotated round you a few times a second
+  const mapBase = document.createElement("canvas"); mapBase.width = CW; mapBase.height = CH;
+  {
+    const g = mapBase.getContext("2d"), img = g.createImageData(CW, CH), d = img.data;
+    for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
+      const v = occ[2 * r * SX + 2 * c], i = (r * CW + c) * 4;
+      const col = v === 255 ? [0x40, 0x68, 0x91] : v >= 1 && v <= 180 ? [0x26, 0x6c, 0x6a] : v > 180 ? [0xb8, 0x4e, 0x25] : [0x03, 0x1f, 0x29];
+      d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }
+  const mapCv = q(".smap"), mapG = mapCv.getContext("2d");
+  function drawMap() {
+    const g = mapG, s = 150, k = 0.75;          // 0.75 px per 2 m cell: 400 m across
+    g.save(); g.fillStyle = "#031f29"; g.fillRect(0, 0, s, s);
+    g.translate(s / 2, s / 2); g.rotate(-yaw); g.scale(k, k);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(mapBase, -pl.x / 2, -pl.z / 2);
+    const dot = (x, z, col, r) => { g.fillStyle = col; g.fillRect((x - pl.x) / 2 - r, (z - pl.z) / 2 - r, 2 * r, 2 * r); };
+    for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
+    for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
+    for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
+    g.restore();
+    g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
+  }
+
+  // ================================================================ game state
+  let mode = "intro";                  // intro | play | pause | over
+  let yaw = 0, pitch = 0;              // yaw 0 = looking north (-z)
+  const pl = { x: sx0, z: sz0, y: 0, hp: 100, bob: 0, shake: 0, moving: 0 };
+  let score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
+  let weapon = "pistol", coolT = 0, recoil = 0, firing = false;
+  const have = { pistol: true, amp: false, jet: false }, ammo = { amp: 0, jet: 0 };
+  const enemies = [];
+  const mugCool = new Map(); let shownMugs = [], mugT = 0, flowT = 0, mapT = 0;
+  const T3 = X.terraces.map((t, i) => ({ i, x: t.c[0], z: t.c[1] })).filter(t => reachAt(t.x, t.z));
+  {   // start: on the plaine, facing the old town
+    const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z;
+    pl.y = surfaceAt(x, z) + EYE; yaw = 0.35;
+  }
+  const best0 = best();
+
+  function hud() {
+    const pad = n => String(n * 100).padStart(6, "0");
+    q(".sscore").textContent = pad(score); q(".shi").textContent = pad(Math.max(score, best0));
+    q(".swave").textContent = String(Math.max(1, wave));
+    const n = Math.ceil(pl.hp / 10);
+    q(".hp").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < n));
+    q(".shealth").classList.toggle("low", pl.hp <= 30);
+    q(".sname").textContent = WEAPONS[weapon].name;
+    q(".sammo").textContent = weapon === "pistol" ? "∞" : weapon === "amp" ? String(Math.floor(ammo.amp)) : `${Math.round(ammo.jet)}%`;
+    q(".sslots").querySelectorAll("i").forEach(d => { d.classList.toggle("have", have[d.dataset.w]); d.classList.toggle("on", d.dataset.w === weapon); });
+  }
+
+  // ---------------------------------------------------------------- villains
+  const eTmp = new THREE.Vector3(), eDir = { x: 0, z: 0 }, eye3 = new THREE.Vector3(), plEye = new THREE.Vector3();
+  function spawnOne() {
+    const r = Math.random(), type = wave >= 2 && !enemies.some(e => e.type === "chef") && r < 0.12 + wave * 0.02 ? "chef" : r < 0.55 ? "skin" : "ss";
+    let spot = null;
+    for (let k = 0; k < 50 && !spot; k++) {
+      const a = rnd(0, Math.PI * 2), d = rnd(45, 130), x = pl.x + Math.sin(a) * d, z = pl.z - Math.cos(a) * d;
+      if (!reachAt(x, z) || !free(x, z)) continue;
+      const y = surfaceAt(x, z);
+      if (k < 35 && los(eye3.set(x, y + 1.6, z), plEye)) continue;     // out of sight if we can
+      spot = [x, z, y];
+    }
+    if (!spot) return false;
+    const T = TYPES[type], hp = T.hp + (type === "chef" ? Math.floor(wave / 3) : 0);
+    enemies.push({ type, T, x: spot[0], z: spot[1], y: spot[2], yaw: 0, hp, hp0: hp, cool: rnd(0.8, 2), see: false, seeT: rnd(0, 0.3),
+      ph: rnd(0, 6), hitT: 0, stun: 0, kx: 0, kz: 0, stuck: 0, side: Math.random() < 0.5 ? -1 : 1 });
+    return true;
+  }
+  function nextWave() {
+    wave++; toSpawn = Math.min(40, 3 + wave * 2); spawnT = 0.5;
+    banner(`VAGUE ${wave}`, wave === 1 ? "LIBEREZ GENEVE!" : wave % 3 === 0 ? "LE CHEF ARRIVE!" : "ILS ARRIVENT!", 2000, "rocket");
+    sfx.wave(); hud();
+  }
+  function enemyMove(e, dt) {
+    const T = e.T, spd = T.speed * (1 + Math.min(0.5, wave * 0.03)) * (e.stun > 0 ? 0 : 1);
+    const dx = pl.x - e.x, dz = pl.z - e.z, dist = Math.hypot(dx, dz);
+    let mx = 0, mz = 0;
+    const want = T.melee ? 1.1 : e.see ? (dist > T.range * 0.6 ? 1 : 0) : 1;   // gunmen stop once in range with a clear shot
+    if (want && dist > (T.melee ? 1.1 : 3)) {
+      if (e.see && dist < 30) { mx = dx / dist; mz = dz / dist; }
+      else if (flowDir(e.x, e.z, eDir)) { mx = eDir.x; mz = eDir.z; }
+      else { mx = dx / dist; mz = dz / dist; }
+      if (e.stuck > 0.6) { const t = mx; mx = -mz * e.side; mz = t * e.side; if (e.stuck > 1.6) e.stuck = 0; }   // sidestep when blocked
+    }
+    // knockback from the Ampli-canon / Jet d'eau
+    let vx = mx * spd + e.kx, vz = mz * spd + e.kz;
+    e.kx *= Math.max(0, 1 - 4 * dt); e.kz *= Math.max(0, 1 - 4 * dt);
+    const nx = e.x + vx * dt, nz = e.z + vz * dt, ox = e.x, oz = e.z;
+    if (free(nx, nz) && free(nx + Math.sign(vx) * 0.3, nz) && free(nx, nz + Math.sign(vz) * 0.3)) { e.x = nx; e.z = nz; }
+    else if (free(nx, e.z) && free(nx + Math.sign(vx) * 0.3, e.z)) e.x = nx;
+    else if (free(e.x, nz) && free(e.x, nz + Math.sign(vz) * 0.3)) e.z = nz;
+    const moved = Math.hypot(e.x - ox, e.z - oz);
+    if ((mx || mz) && moved < spd * dt * 0.3) e.stuck += dt; else e.stuck = Math.max(0, e.stuck - dt);
+    for (const o of enemies) {          // keep a little apart
+      if (o === e) continue; const sx = e.x - o.x, sz = e.z - o.z, d2 = sx * sx + sz * sz;
+      if (d2 < 0.64 && d2 > 1e-6) { const d = Math.sqrt(d2), p = (0.8 - d) * 0.5; if (free(e.x + sx / d * p, e.z + sz / d * p)) { e.x += sx / d * p; e.z += sz / d * p; } }
+    }
+    e.y += (surfaceAt(e.x, e.z) - e.y) * Math.min(1, dt * 10);
+    e.walk = moved / Math.max(dt, 1e-3);
+    // face the player when seen, else the way we walk
+    const ty = e.see || dist < 12 ? Math.atan2(dx, dz) : (moved > 1e-3 ? Math.atan2(e.x - ox, e.z - oz) : e.yaw);
+    let dy = ty - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * Math.min(1, dt * 8);
+    return dist;
+  }
+  function enemyAct(e, dt, dist) {
+    const T = e.T;
+    e.seeT -= dt;
+    if (e.seeT <= 0) { e.seeT = 0.25; e.see = dist < 90 && los(eye3.set(e.x, e.y + 1.6, e.z), plEye); }
+    if (e.stun > 0) { e.stun -= dt; return; }
+    e.cool -= dt;
+    if (e.cool > 0 || mode !== "play") return;
+    if (T.melee) {
+      if (dist < T.melee && Math.abs(pl.y - EYE - e.y) < 1.5) { e.cool = T.rof; hurt(T.dmg, e); sfx.punch(pan(e)); }
+      return;
+    }
+    if (!e.see || dist > T.range) return;
+    e.cool = T.rof * rnd(0.8, 1.4);
+    const muzzle = eTmp.set(e.x + Math.sin(e.yaw) * 0.8 + Math.cos(e.yaw) * 0.32, e.y + 1.37, e.z + Math.cos(e.yaw) * 0.8 - Math.sin(e.yaw) * 0.32);
+    const chance = clamp(0.62 - dist / 85 + wave * 0.015 - (pl.moving > 0.5 ? 0.15 : 0), 0.07, 0.75);
+    const hitIt = Math.random() < chance;
+    const aim = plEye.clone().add(new THREE.Vector3(hitIt ? 0 : rnd(-1.5, 1.5), hitIt ? -0.3 : rnd(-0.8, 1), hitIt ? 0 : rnd(-1.5, 1.5)));
+    tracer(muzzle, aim);
+    for (let k = 0; k < 6; k++) { const [a, b, c] = sph(); emit(muzzle.x, muzzle.y, muzzle.z, a * 2, b * 2, c * 2, 0xffd27a, 0.12, 0, false); }
+    sfx.enemyShot(Math.min(1, 25 / dist), pan(e));
+    if (hitIt) hurt(T.dmg, e);
+  }
+  function pan(e) { const rx = Math.cos(yaw), rz = Math.sin(yaw); return clamp(((e.x - pl.x) * rx + (e.z - pl.z) * rz) / Math.max(5, Math.hypot(e.x - pl.x, e.z - pl.z)), -1, 1); }
+  function hurt(dmg, from) {
+    if (mode !== "play") return;
+    pl.hp = Math.max(0, pl.hp - dmg); pl.shake = 0.25; flash(0xff2a1a, 0.38); sfx.hurt(); hud();
+    if (pl.hp <= 0) over();
+  }
+  function damage(e, d, kx = 0, kz = 0, stun = 0) {
+    e.hp -= d; e.hitT = 0.12; e.kx += kx; e.kz += kz; e.stun = Math.max(e.stun, stun); e.see = true;
+    if (e.hp <= 0) {
+      const i = enemies.indexOf(e); if (i >= 0) enemies.splice(i, 1);
+      const cols = { chef: [COL.coat, COL.coatD, COL.skin, COL.hair, COL.red], ss: [COL.black, COL.blackL, COL.skin, COL.silver, COL.red], skin: [COL.red, COL.jeans, COL.skin, COL.oxblood, COL.white] }[e.type];
+      burst(e.x, e.y, e.z, cols, e.type === "chef" ? 140 : 80, 6);
+      score += e.T.pts; kills++;
+      pop(`+${e.T.pts * 100} ${WORDS[(Math.random() * WORDS.length) | 0]}`, e.type === "chef" ? "big" : "");
+      if (e.type === "chef") banner("LE CHEF EST TOMBE!", `+${e.T.pts * 100}`, 1800, "boom");
+      sfx.kill(); hud();
+    } else sfx.hit();
+  }
+  function placeEnemies(now) {
+    const M = new THREE.Matrix4(), L = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), V = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0);
+    const cnt = { chef: 0, ss: 0, skin: 0 };
+    for (const e of enemies) {
+      const K = kinds[e.type], i = cnt[e.type]++;
+      if (i >= MAXE) continue;
+      const sw = Math.min(1, (e.walk || 0) / 3), ph = now / (e.T.melee ? 90 : 130) + e.ph, swing = Math.sin(ph) * 0.7 * sw, bob = Math.abs(Math.cos(ph)) * 0.05 * sw;
+      Q.setFromAxisAngle(up, e.yaw);
+      M.compose(V.set(e.x, e.y + bob, e.z), Q, S); K.body.setMatrixAt(i, M);
+      const fl = e.hitT > 0 ? 2.4 : e.stun > 0 ? 1.5 : 1;
+      cTmp.setRGB(fl, fl * (e.stun > 0 && !(e.hitT > 0) ? 1.2 : 1), fl); K.body.setColorAt(i, cTmp);
+      for (const s of [-1, 1]) {
+        L.makeRotationAxis(ax, swing * s); L.setPosition(s * 0.12, 0.9, 0);
+        K.legs.setMatrixAt(i * 2 + (s > 0 ? 1 : 0), M.clone().multiply(L)); K.legs.setColorAt(i * 2 + (s > 0 ? 1 : 0), cTmp);
+      }
+    }
+    for (const [k, K] of Object.entries(kinds)) {
+      K.body.count = Math.min(MAXE, cnt[k]); K.legs.count = K.body.count * 2;
+      K.body.instanceMatrix.needsUpdate = K.legs.instanceMatrix.needsUpdate = true;
+      K.body.instanceColor.needsUpdate = K.legs.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // ---------------------------------------------------------------- shooting
+  const fwd = new THREE.Vector3(), ro = new THREE.Vector3();
+  function rayEnemy(o, d, max) {        // nearest villain along a ray: capsule from the feet to the head
+    let bestT = max, hitE = null, head = false;
+    for (const e of enemies) {
+      const ex = e.x - o.x, ez = e.z - o.z, hd = Math.hypot(d.x, d.z) || 1e-6;
+      const t = (ex * d.x + ez * d.z) / (hd * hd); if (t < 0 || t > bestT) continue;
+      const px = o.x + d.x * t - e.x, pz = o.z + d.z * t - e.z, y = o.y + d.y * t - e.y;
+      if (px * px + pz * pz < 0.42 * 0.42 && y > 0 && y < 1.95) { bestT = t; hitE = e; head = y > 1.5; }
+    }
+    return hitE && { e: hitE, t: bestT, head };
+  }
+  function muzzlePos(out) { return out.set(0.17, -0.15, -0.62).applyQuaternion(camera.quaternion).add(camera.position); }
+  function shoot(dt) {
+    if (mode !== "play") return;
+    camera.getWorldDirection(fwd); ro.copy(camera.position);
+    if (weapon === "pistol") {
+      if (coolT > 0 || !firing) return;
+      coolT = WEAPONS.pistol.cool; recoil = 1; showFlash(); sfx.pistol();
+      const wt = wallHit(ro, fwd, 220), h = rayEnemy(ro, fwd, wt);
+      if (h) {
+        const p = ro.clone().addScaledVector(fwd, h.t);
+        for (let k = 0; k < 10; k++) { const [a, b, c] = sph(); emit(p.x, p.y, p.z, a * 3, b * 3 + 1, c * 3, h.head ? 0xffffff : 0xff6a3a, 0.4); }
+        damage(h.e, h.head ? 2 : 1, fwd.x * 1.5, fwd.z * 1.5);
+        if (h.head) pop("TETE!", "small");
+      } else if (wt < 220) {
+        const p = ro.clone().addScaledVector(fwd, wt - 0.2);
+        for (let k = 0; k < 8; k++) { const [a, b, c] = sph(); emit(p.x, p.y, p.z, a * 2.5, Math.abs(b) * 3, c * 2.5, k % 2 ? PAL.cream : 0x9aa7ab, 0.5); }
+      }
+      alertNear(70);
+    } else if (weapon === "amp") {
+      if (coolT > 0 || !firing) return;
+      if (ammo.amp < 1) { coolT = 0.3; sfx.empty(); return; }
+      ammo.amp -= 1; coolT = WEAPONS.amp.cool; recoil = 1.6; pl.shake = 0.15; powerChord(); flash(PAL.amber, 0.18);
+      const m = muzzlePos(eTmp);
+      for (let k = 0; k < 160; k++) {    // a cone of sound: rings of amber and cream cubes
+        const a = rnd(-0.5, 0.5), b = rnd(-0.25, 0.3), s = rnd(18, 34);
+        const d = fwd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a); d.y += b;
+        emit(m.x, m.y, m.z, d.x * s, d.y * s, d.z * s, k % 3 ? PAL.amber : PAL.cream, rnd(0.5, 0.9), 0, false);
+      }
+      for (const e of [...enemies]) {
+        const dx = e.x - pl.x, dz = e.z - pl.z, d = Math.hypot(dx, dz);
+        if (d > 30) continue;
+        const ang = Math.acos(clamp((dx * fwd.x + dz * fwd.z) / (d * Math.hypot(fwd.x, fwd.z) || 1), -1, 1));
+        if (ang > 0.55 || !los(plEye, eye3.set(e.x, e.y + 1.2, e.z))) continue;
+        damage(e, 3, dx / d * 14, dz / d * 14, 1.4);
+      }
+      alertNear(120); hud();
+    } else if (weapon === "jet") {
+      const on = firing && ammo.jet > 0;
+      hoseOn(on);
+      if (!on) { if (firing && ammo.jet <= 0 && coolT <= 0) { sfx.empty(); coolT = 0.4; } return; }
+      ammo.jet = Math.max(0, ammo.jet - WEAPONS.jet.use * dt); recoil = Math.max(recoil, 0.35);
+      const m = muzzlePos(eTmp);
+      for (let k = 0; k < 7; k++) {
+        const s = rnd(30, 36);
+        emit(m.x, m.y, m.z, fwd.x * s + rnd(-0.6, 0.6), fwd.y * s + rnd(-0.4, 0.8), fwd.z * s + rnd(-0.6, 0.6), k % 2 ? 0xdff4ff : 0x7fd0e0, 1.4, 9.8, true);
+      }
+      const wt = wallHit(ro, fwd, 38), h = rayEnemy(ro, fwd, wt);
+      if (h) { h.e.jetD = (h.e.jetD || 0) + dt * 6; if (h.e.jetD >= 1) { h.e.jetD -= 1; damage(h.e, 1, fwd.x * 5, fwd.z * 5, 0.3); } else { h.e.kx += fwd.x * 12 * dt; h.e.kz += fwd.z * 12 * dt; } }
+    }
+  }
+  function alertNear(r) { for (const e of enemies) if (Math.hypot(e.x - pl.x, e.z - pl.z) < r) e.seeT = 0; }
+  let flashT = 0;
+  function showFlash() { flashT = 0.06; }
+  function flash(col, a) { flashA = a; X.flash(col, a); }
+  function setWeapon(w) {
+    if (!have[w] || w === weapon) return;
+    hoseOn(false); weapon = w; vm.geometry = VM[w]; recoil = -0.6; coolT = Math.max(coolT, 0.25); hud();
+  }
+
+  // ---------------------------------------------------------------- pickups
+  function pickups(dt, now) {
+    if ((mugT -= dt) <= 0) {   // which terraces show a beer right now
+      mugT = 0.5;
+      shownMugs = T3.filter(t => Math.abs(t.x - pl.x) < 110 && Math.abs(t.z - pl.z) < 110 && !(mugCool.get(t.i) > now)).slice(0, MAXM);
+    }
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(1.6, 1.6, 1.6), up = new THREE.Vector3(0, 1, 0);
+    let n = 0;
+    for (const t of shownMugs) {
+      if (mugCool.get(t.i) > now) continue;
+      const d = Math.hypot(t.x - pl.x, t.z - pl.z);
+      if (d < 1.8 && mode === "play") {
+        if (pl.hp < 100) {
+          pl.hp = Math.min(100, pl.hp + 30); mugCool.set(t.i, now + 90000); sfx.gulp(); flash(PAL.amber, 0.3);
+          banner("SANTE!", "+30 · UNE BIERE AU SOLEIL", 1500); hud(); continue;
+        }
+      }
+      Q.setFromAxisAngle(up, now / 700 + t.i);
+      M.compose(V.set(t.x, surfaceAt(t.x, t.z) + 0.5 + Math.sin(now / 300 + t.i) * 0.1, t.z), Q, S); mugs.setMatrixAt(n++, M);
+    }
+    mugs.count = n; mugs.instanceMatrix.needsUpdate = true;
+    for (const c of cacheMeshes) {
+      if (c.taken) continue;
+      c.m.rotation.y = now / 600; c.m.position.y = groundAt(c.x, c.z) + 0.6 + Math.sin(now / 350) * 0.15;
+      const d = Math.hypot(c.x - pl.x, c.z - pl.z);
+      if (d < 25 && Math.random() < dt * 8) emit(c.x + rnd(-0.8, 0.8), c.m.position.y + rnd(0, 1.2), c.z + rnd(-0.8, 0.8), 0, 1.2, 0, PAL.amber, 0.8, 0, false);
+      if (d < 2.2 && mode === "play") {
+        c.taken = true; c.m.visible = false; have[c.id] = true;
+        ammo[c.id] = WEAPONS[c.id].max; setWeapon(c.id);
+        banner(`${c.name}!`, `TROUVE A ${c.where} · TOUCHE ${c.id === "amp" ? 2 : 3}`, 2600, "rocket");
+        setTimeout(() => sfx.fanfare(), 150); hud();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- input
+  let locked = false;
+  const look = (dx, dy, k) => { yaw += dx * k; pitch = clamp(pitch - dy * k, -1.35, 1.35); };
+  const onMove = e => { if (mode === "play" && locked) look(e.movementX, e.movementY, 0.0022); };
+  const onDown = e => {
+    if (mode !== "play") return;
+    if (!locked) { canvas.requestPointerLock?.(); return; }
+    if (e.button === 0) { firing = true; shoot(0); }
+  };
+  const onUp = e => { if (e.button === 0) firing = false; };
+  const onLock = () => {
+    const was = locked; locked = document.pointerLockElement === canvas;
+    if (was && !locked && mode === "play") pause();
+  };
+  const onWheel = e => {
+    if (mode !== "play") return;
+    const order = ["pistol", "amp", "jet"].filter(w => have[w]), i = order.indexOf(weapon);
+    setWeapon(order[(i + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length]);
+  };
+  const KEYS = new Set();
+  const onKey = e => {
+    const down = e.type === "keydown";
+    if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); } e.preventDefault(); return; }
+    if (e.code === "KeyP" && down) { perfOn = !perfOn; perf.hidden = !perfOn; return; }
+    if (e.code === "Space" || e.code === "Enter") {
+      if (down && !e.repeat) { if (mode === "play") { firing = true; shoot(0); } else if ((mode === "intro" && ready) || mode === "over") newGame(); else if (mode === "pause") resume(); }
+      if (!down && mode === "play") firing = false;
+      e.preventDefault(); return;
+    }
+    if (down && /^Digit[123]$/.test(e.code)) { setWeapon(["pistol", "amp", "jet"][+e.code.slice(5) - 1]); return; }
+    KEYS.run = e.shiftKey;
+    if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
+  };
+  const onBlur = () => { KEYS.clear(); firing = false; if (mode === "play") pause(); };
+  canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerdown", onDown);
+  addEventListener("pointerup", onUp); canvas.addEventListener("wheel", onWheel, { passive: true });
+  document.addEventListener("pointerlockchange", onLock);
+  addEventListener("keydown", onKey); addEventListener("keyup", onKey); addEventListener("blur", onBlur);
+
+  // ---------------------------------------------------------------- flow
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  function intro() {
+    mode = "intro";
+    card(`<h3 class="sjump">GENEVE LIBRE!</h3><canvas class="sface" width="376" height="134"></canvas>
+      <p class="shelp">SOURIS: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1 2 3: ARMES<br>
+      BIERES AUX TERRASSES = SANTE · DEUX ARMES CACHEES EN VILLE...</p>
+      ${coarse ? `<p class="shelp">CLAVIER + SOURIS NECESSAIRES (VERSION ORDI)</p>` : ""}
+      <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
+      [["START", "play", "on"], ["QUIT", "quit"]]);
+    loadUI();
+  }
+  const LOAD_BLOCKS = 16, SMOOTH_N = 40, LOAD_MAX = 6000;
+  let ready = false, warmed = 0, smooth = 0, shown = 0, flyIn = null;
+  function progress() {
+    if (ready) return 1;
+    if (!warmed) return 0.45 * (flyIn ? Math.min(1, (performance.now() - flyIn.t0) / 2200) : 1);
+    return 0.5 + 0.5 * Math.max(smooth / SMOOTH_N, (performance.now() - warmed) / LOAD_MAX);
+  }
+  function loadUI() {
+    const c = q(".scard"), bl = c.querySelectorAll(".sblocks i"); if (!bl.length) return;
+    shown = Math.max(shown, progress());
+    const n = Math.round(shown * LOAD_BLOCKS);
+    bl.forEach((b, k) => b.classList.toggle("on", k < n));
+    const go = c.querySelector('[data-a="play"]'); if (go) go.disabled = !ready;
+    if (ready) c.querySelector(".sload").innerHTML = `<p class="sinvite">▶ PRESS SPACE</p>`;
+  }
+  function newGame() {
+    audio(); ac?.resume?.(); document.activeElement?.blur?.();
+    q(".scard").hidden = true; clearInterval(faceT);
+    if (mode === "over") {              // back to the start, weapons hidden again
+      const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = 0.35; pitch = 0;
+      for (const c of cacheMeshes) { c.taken = false; c.m.visible = true; }
+      have.amp = have.jet = false; mugCool.clear();
+    }
+    enemies.length = 0; P.length = 0; tracers.length = 0;
+    score = 0; kills = 0; wave = 0; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = 0;
+    restT = 1.2; hud(); mode = "play"; last = 0;
+    canvas.requestPointerLock?.();
+  }
+  function pause() {
+    if (mode !== "play") return;
+    mode = "pause"; KEYS.clear(); firing = false; hoseOn(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+    card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · VAGUE ${Math.max(1, wave)}</p>`, [["RESUME", "resume", "on"], ["QUIT", "quit"]]);
+  }
+  function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; canvas.requestPointerLock?.(); }
+  function over() {
+    mode = "over"; KEYS.clear(); firing = false; hoseOn(false); flash(0xff2a1a, 0.5);
+    if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+    const rec = score > best(); if (rec) localStorage.setItem(BEST_KEY, String(score));
+    card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p><p>VAGUE ${wave} · ${kills} NAZIS A TERRE</p>
+      ${rec ? `<p class="sinvite">NEW HI-SCORE!</p>` : ""}`, [["PLAY AGAIN", "play", "on"], ["QUIT", "quit"]]);
+    sfx[rec ? "fanfare" : "over"]();
+  }
+  function warmUp() {                  // build tiles and compile every shader once, with each new mesh in view
+    camera.getWorldDirection(fwd);
+    const at = camera.position.clone().addScaledVector(fwd, 8);
+    const M = new THREE.Matrix4().setPosition(at);
+    for (const K of Object.values(kinds)) { K.body.count = 1; K.legs.count = 1; K.body.setMatrixAt(0, M); K.legs.setMatrixAt(0, M); K.body.instanceMatrix.needsUpdate = K.legs.instanceMatrix.needsUpdate = true; }
+    mugs.count = 1; mugs.setMatrixAt(0, M); mugs.instanceMatrix.needsUpdate = true;
+    emit(at.x, at.y, at.z, 0, 0, 0, 0xffffff, 0.01); stepParticles(0);
+    flashMesh.visible = true; flashMesh.position.copy(at);
+    X.dirty(); X.warm();
+    for (const K of Object.values(kinds)) { K.body.count = K.legs.count = 0; }
+    mugs.count = 0; flashMesh.visible = false;
+  }
+
+  // ---------------------------------------------------------------- per frame
+  const qAim = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, "YXZ"), vmOff = new THREE.Vector3();
+  const aim = () => qAim.setFromEuler(eul.set(pitch, -yaw, 0, "YXZ"));
+  const saved = { cam: V3.getCam(), fov: camera.fov, near: camera.near, far: camera.far, fog: [scene.fog.near, scene.fog.far] };
+  X.clip(0.2, saved.far); X.lowTrees(true);
+  scene.fog.near = FOG[0]; scene.fog.far = FOG[1];
+  flyIn = { t0: performance.now(), p0: camera.position.clone(), q0: camera.quaternion.clone() };
+  camera.fov = 70; camera.updateProjectionMatrix();
+  intro();
+  const perf = q(".sperf"); let perfOn = /[?&]debug\b/.test(location.search), pf = { n: 0, sum: 0, max: 0, t: 0 };
+  perf.hidden = !perfOn;
+  function perfTick(now, raw) {
+    if (!perfOn || !raw) return;
+    pf.n++; pf.sum += raw; pf.max = Math.max(pf.max, raw);
+    if (now - pf.t > 1000) {
+      const i = X.info(), cp = X.cpu();
+      perf.textContent = `FPS ${Math.round(pf.n / (pf.sum || 1))} · AVG ${(pf.sum / pf.n * 1000).toFixed(0)}MS · MAX ${(pf.max * 1000).toFixed(0)}MS · CPU ${cp.all.toFixed(1)}MS (DRAW ${cp.render.toFixed(1)}) · CALLS ${i.calls} · TRIS ${(i.triangles / 1e6).toFixed(2)}M · NAZIS ${enemies.length}`;
+      pf = { n: 0, sum: 0, max: 0, t: now };
+    }
+  }
+  const start3 = () => new THREE.Vector3(pl.x, pl.y, pl.z);
+  function walkPlayer(dt) {
+    const f = (KEYS.has("KeyW") || KEYS.has("ArrowUp") ? 1 : 0) - (KEYS.has("KeyS") || KEYS.has("ArrowDown") ? 1 : 0);
+    const s = (KEYS.has("KeyD") ? 1 : 0) - (KEYS.has("KeyA") ? 1 : 0);
+    yaw += ((KEYS.has("ArrowRight") ? 1 : 0) - (KEYS.has("ArrowLeft") ? 1 : 0)) * 2.2 * dt;
+    let mx = Math.sin(yaw) * f + Math.cos(yaw) * s, mz = -Math.cos(yaw) * f + Math.sin(yaw) * s;
+    const L = Math.hypot(mx, mz);
+    pl.moving = L > 0 ? 1 : 0;
+    if (!L) return;
+    const v = (KEYS.run ? RUN : WALK) * dt / L; mx *= v; mz *= v;
+    const ok = (x, z) => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (!free(x + Math.cos(a) * BODY_R, z + Math.sin(a) * BODY_R)) return false; } return true; };
+    if (ok(pl.x + mx, pl.z + mz)) { pl.x += mx; pl.z += mz; }
+    else if (ok(pl.x + mx, pl.z)) pl.x += mx;
+    else if (ok(pl.x, pl.z + mz)) pl.z += mz;
+    pl.bob += Math.hypot(mx, mz) * 1.9;
+  }
+  function tick(now) {
+    const raw = last ? (now - last) / 1000 : 0;
+    const dt = Math.max(0, Math.min(0.05, raw)); last = now;
+    perfTick(now, raw);
+    if (!ready && mode === "intro") {
+      if (warmed && now - warmed > 150) smooth = raw > 0 && raw < 0.034 ? smooth + 1 : Math.max(0, smooth - 1);
+      if (smooth >= SMOOTH_N || (warmed && now - warmed > LOAD_MAX)) ready = true;
+      loadUI();
+    }
+    const live = mode === "play" ? dt : 0;
+    if (live) {
+      walkPlayer(live);
+      coolT -= live;
+      if (have.amp) ammo.amp = Math.min(WEAPONS.amp.max, ammo.amp + live / WEAPONS.amp.regen);
+      if (have.jet && !(weapon === "jet" && firing)) ammo.jet = Math.min(WEAPONS.jet.max, ammo.jet + WEAPONS.jet.refill * live);
+      if (Math.floor(now / 250) !== Math.floor((now - raw * 1000) / 250) && weapon !== "pistol") hud();
+    }
+    pl.y += (surfaceAt(pl.x, pl.z) + EYE - pl.y) * Math.min(1, dt * 12);
+    plEye.set(pl.x, pl.y, pl.z);
+    const bobY = Math.sin(pl.bob) * 0.06 * pl.moving, sh = pl.shake > 0 ? pl.shake * 0.4 : 0;
+    pl.shake = Math.max(0, pl.shake - dt);
+    const eyeP = new THREE.Vector3(pl.x + rnd(-sh, sh) * 0.3, pl.y + bobY + rnd(-sh, sh) * 0.3, pl.z);
+    if (flyIn) {
+      const k = Math.min(1, (now - flyIn.t0) / 2200), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      camera.position.lerpVectors(flyIn.p0, eyeP, e);
+      camera.quaternion.slerpQuaternions(flyIn.q0, aim(), e);
+      if (k >= 1) { flyIn = null; warmUp(); warmed = now; }
+    } else { camera.position.copy(eyeP); camera.quaternion.copy(aim()); }
+    camera.updateMatrixWorld();
+    // shadows, terrain detail and sky follow a point on the ground ahead of us
+    camera.getWorldDirection(fwd);
+    const hx = Math.sin(yaw), hz = -Math.cos(yaw);
+    controls.target.set(pl.x + hx * 120, groundAt(pl.x + hx * 120, pl.z + hz * 120), pl.z + hz * 120);
+
+    if (mode === "play") {
+      if ((flowT -= dt) <= 0) { flowT = 0.35; updateFlow(pl.x, pl.z); }
+      if (!enemies.length && !toSpawn) { if ((restT -= dt) <= 0) { nextWave(); restT = 3; } }
+      if (toSpawn && (spawnT -= dt) <= 0 && enemies.length < 24) { if (spawnOne()) toSpawn--; spawnT = rnd(0.6, 1.6); }
+      shoot(dt);
+    }
+    for (const e of [...enemies]) {
+      e.hitT -= dt;
+      const d = live ? enemyMove(e, live) : Math.hypot(pl.x - e.x, pl.z - e.z);
+      if (live) enemyAct(e, live, d);
+      // villains lost far behind are brought back in front again
+      if (live && d > 220) { const i = enemies.indexOf(e); enemies.splice(i, 1); toSpawn++; }
+    }
+    placeEnemies(now);
+    pickups(dt, now);
+    stepParticles(dt); stepTracers(dt);
+    // weapon in hand: bob, recoil, kick
+    recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
+    vmOff.set(0.2 + Math.cos(pl.bob * 0.5) * 0.012 * pl.moving, -0.19 + bobY * 0.3 - Math.abs(recoil) * 0.02 - (recoil < 0 ? 0.25 * -recoil : 0), -0.36 + recoil * 0.05);
+    vm.position.copy(vmOff).applyQuaternion(camera.quaternion).add(camera.position);
+    vm.quaternion.copy(camera.quaternion); vm.rotateY(0.12); vm.rotateX(0.06 + (recoil > 0 ? recoil * 0.12 : 0));
+    flashT -= dt; flashMesh.visible = flashT > 0;
+    if (flashMesh.visible) muzzlePos(flashMesh.position);
+    if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
+    if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
+  }
+  V3.setGame(tick);
+  if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
+    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt };
+
+  // ---------------------------------------------------------------- leave
+  let stopped = false;
+  function stop() {
+    if (stopped) return; stopped = true;
+    if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+    canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerdown", onDown);
+    removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);
+    document.removeEventListener("pointerlockchange", onLock);
+    removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("blur", onBlur);
+    clearTimeout(toastT); clearInterval(faceT); hoseOn(false);
+    V3.setGame(null); X.flash(null, 0); X.lowTrees(false); X.clip(saved.near, saved.far);
+    scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
+    const objs = [pts, tLines, mugs, vm, flashMesh, ...cacheMeshes.map(c => c.m)];
+    for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
+    for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
+    for (const g of Object.values(VM)) g.dispose();
+    for (const m of mats) m.dispose();
+    camera.fov = saved.fov; camera.updateProjectionMatrix();
+    V3.setCam(saved.cam);
+    el.remove(); document.body.classList.remove("santa-on");
+    ac?.close?.();
+    app.onExit?.();
+  }
+  return { stop };
+}

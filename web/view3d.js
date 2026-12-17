@@ -594,11 +594,11 @@ export async function create(container, opts) {
   const inkMat = new THREE.ShaderMaterial({
     uniforms: { tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new THREE.Vector2(1, 1) },
       near: { value: camera.near }, far: { value: camera.far }, inkCol: { value: new THREE.Color(C.abyss) },
-      px: { value: 1 }, scan: { value: 0 }, wobble: { value: LITE ? 0 : 0.55 }, fade: { value: new THREE.Vector2(1500, 6000) } },
+      px: { value: 1 }, scan: { value: 0 }, tint: { value: new THREE.Color(0xff0000) }, tintA: { value: 0 }, wobble: { value: LITE ? 0 : 0.55 }, fade: { value: new THREE.Vector2(1500, 6000) } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
     fragmentShader: `
       #include <packing>
-      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px, wobble, scan; uniform vec3 inkCol;
+      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px, wobble, scan, tintA; uniform vec3 inkCol, tint;
       varying vec2 vUv;
       float iz(vec2 uv) { return 1.0 / -perspectiveDepthToViewZ(texture2D(tDep, uv).x, near, far); }
       void main() {
@@ -613,7 +613,7 @@ export async function create(container, opts) {
         float ink = smoothstep(0.004, 0.012, e);
         float dist = 1.0 / c;
         ink *= 1.0 - 0.85 * smoothstep(fade.x, fade.y, dist);
-        gl_FragColor = vec4(mix(col.rgb, inkCol, ink * 0.92) * (1.0 - scan * step(mod(gl_FragCoord.y, 4.0), 1.99)), 1.0);   // game: CRT scanlines
+        gl_FragColor = vec4(mix(mix(col.rgb, inkCol, ink * 0.92), tint, tintA) * (1.0 - scan * step(mod(gl_FragCoord.y, 4.0), 1.99)), 1.0);   // game: CRT scanlines, hit/heal flash
         #include <colorspace_fragment>
       }`,
     depthTest: false, depthWrite: false,
@@ -789,6 +789,17 @@ export async function create(container, opts) {
       // build every terrain tile for the current view and compile all shaders now, in one go, so the first
       // seconds of play don't stutter while tiles and materials are made on demand
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
+      // street shooter (shooter.js): raw building / bridge outlines, terraces, the class grid, and the camera clip
+      // planes (first person needs a near plane in centimetres; the ink pass reads the same near/far)
+      blocks: BL, bridges: BR, terraces: T3, grid: { W, H, R, cls: CL },
+      clip(near, far) {
+        camera.near = near; camera.far = far; camera.updateProjectionMatrix();
+        inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);
+      },
+      // low-poly tree crowns (street level: trees were 60 % of the triangles)
+      lowTrees(on) { if (lite.tm && lite.crownLow) { lite.tm.geometry = on ? lite.crownLow : lite.crown; } },
+      // whole-screen colour flash, done in the ink pass (a CSS overlay over the canvas costs frames)
+      flash(color, a) { if (color != null) inkMat.uniforms.tint.value.set(color); inkMat.uniforms.tintA.value = a; },
       terrace(i) { const t = T3[i]; return t && new THREE.Vector3(t.c[0], T[i].y, t.c[1]); },
       lv95ToScene: (e, n) => [e - meta.x0, meta.y0 - n],
       // highest roof (scene y) at x,z: building outlines in the drawn model, the LiDAR surface otherwise

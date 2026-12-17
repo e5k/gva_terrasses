@@ -633,6 +633,15 @@ function bind3d() {
   $("santa3d").hidden = !(santaURL || new Date().getMonth() === 11);
   $("santa3d").addEventListener("click", openSanta);
   if (santaURL) setTimeout(async () => { if (VIEW === "3d" || await waitFor3d()) openSanta(); }, 0);
+  // street shooter (shooter.js): all year, ?mode=shoot opens it
+  const shootURL = new URLSearchParams(location.search).get("mode") === "shoot";
+  $("shoot3d").addEventListener("click", openShooter);
+  if (shootURL) setTimeout(async () => { if (VIEW === "3d" || await waitFor3d()) openShooter(); }, 0);
+  // Halloween mode: no.
+  $("ghost3d").addEventListener("click", () => {
+    const b = $("ghost3d"); b.classList.remove("no"); void b.offsetWidth; b.classList.add("no");
+    clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove("no"), 1600);
+  });
   let playing = 0;
   $("play").addEventListener("click", () => {
     if (playing) { clearInterval(playing); playing = 0; $("play").textContent = "▶"; routeTimes(); return; }
@@ -659,5 +668,21 @@ async function openSanta() {
   SANTA = startSanta(V3, {
     stage: $("stage"),
     onExit() { SANTA = null; if (S.sel >= 0) V3?.select(S.sel); },
+  });
+}
+
+// ------------------------------------------------------------------ street shooter (needs the drawn "lite" model)
+async function openShooter() {
+  if (SANTA) return;
+  if (FULL3D) await switchModel();
+  if (VIEW !== "3d") await setView("3d");
+  if (!V3) return;
+  closePopups();
+  const minute = S.dep;
+  V3.setTime(15 * 60);                     // play in the afternoon light; the app's time comes back on exit
+  const { startShooter } = await import("./shooter.js");
+  SANTA = startShooter(V3, {
+    stage: $("stage"),
+    onExit() { SANTA = null; V3?.setTime(minute); syncHud(); if (S.sel >= 0) V3?.select(S.sel); },
   });
 }
