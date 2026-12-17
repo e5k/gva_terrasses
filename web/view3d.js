@@ -110,7 +110,7 @@ export async function create(container, opts) {
   const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   function onKeyDown(e) {
     const k = KEYMAP[e.code];
-    if (!k || !active || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (!k || !active || game || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
     keys.add(k); keys.fast = e.shiftKey; e.preventDefault();
   }
   function onKeyUp(e) { const k = KEYMAP[e.code]; if (k) keys.delete(k); keys.fast = e.shiftKey; }
@@ -528,6 +528,7 @@ export async function create(container, opts) {
   let down = null;
   renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener("pointerup", e => {
+    if (game) return;
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const r = renderer.domElement.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
@@ -627,18 +628,19 @@ export async function create(container, opts) {
   }
 
   // ---------------------------------------------------------------- loop
-  let raf = 0, active = false, last = 0;
+  let raf = 0, active = false, last = 0, game = null;
   const S_DOT = 0.022, S_SEL = 0.05, S_TAG = [0.085, 0.03];
   const anchor = new THREE.Vector3();
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    keyNav(now);
-    if (fly) {
+    if (game) { game(now); if (layersDirty) assignLayers(); }   // a mini-game (santa.js) drives the camera
+    else keyNav(now);
+    if (fly && !game) {
       const k = Math.min(1, (now - fly.t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       controls.target.lerpVectors(fly.a[0], fly.b[0], e); camera.position.lerpVectors(fly.a[1], fly.b[1], e);
       if (k >= 1) fly = null;
     }
-    controls.update();
+    if (!game) controls.update();
     {   // lines thin out as the camera pulls back (1.5 px close up, ~0.5 px over the whole city)
       const k = Math.max(0.3, Math.min(1, 700 / camera.position.distanceTo(controls.target))), pr = renderer.getPixelRatio();
       edgeMat.linewidth = 1.5 * pr * k;
@@ -720,6 +722,34 @@ export async function create(container, opts) {
     setOrigin(lon, lat) { place(origin, lon, lat); },
     setMe(lon, lat) { place(me, lon, lat); },
     sunInfo: () => sunInfo,
+    // mini-game hook (santa.js): fn(now) runs each frame instead of the orbit controls; null gives them back
+    setGame(fn) {
+      game = fn; controls.enabled = !fn; fly = null; keys.clear();
+      tGroup.visible = stalks.visible = selStem.visible = !fn; layersDirty = true;
+      for (const b of [origin, me]) { if (fn) { b.wasVisible = b.g.visible; b.g.visible = false; } else if (b.wasVisible) b.g.visible = true; }
+    },
+    gameCtx: () => ({
+      THREE, scene, camera, controls, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
+      dirty() { layersDirty = true; },
+      terrace(i) { const t = T3[i]; return t && new THREE.Vector3(t.c[0], T[i].y, t.c[1]); },
+      lv95ToScene: (e, n) => [e - meta.x0, meta.y0 - n],
+      // highest roof (scene y) at x,z: building outlines in the drawn model, the LiDAR surface otherwise
+      roofAt(x, z, rad = 12) {
+        if (LITE) {
+          let best = -Infinity;
+          for (const [, t, rr] of BL) {
+            const o = rr[0]; let inside = false;
+            for (let a = 0, b = o.length - 2; a < o.length; b = a, a += 2)
+              if ((o[a + 1] > z) !== (o[b + 1] > z) && x < (o[b] - o[a]) * (z - o[a + 1]) / (o[b + 1] - o[a + 1]) + o[a]) inside = !inside;
+            if (inside) best = Math.max(best, t);
+          }
+          return best > -Infinity ? best : groundAt(x, z);
+        }
+        let m = -Infinity; const c0 = Math.floor(x / R), r0 = Math.floor(z / R), k = Math.ceil(rad / R);
+        for (let dr = -k; dr <= k; dr++) for (let dc = -k; dc <= k; dc++) m = Math.max(m, hAt(c0 + dc, r0 + dr));
+        return m;
+      },
+    }),
     lookAtLonLat(lon, lat) { const [x, z] = scenePos(lon, lat); const y = groundAt(x, z); flyTo(new THREE.Vector3(x, y, z), new THREE.Vector3(x - 250, y + 380, z + 450)); },
     setCamera(i, dx, dy, dz) { const t = T3[i]; const y = T[i].y; controls.target.set(t.c[0], y, t.c[1]); camera.position.set(t.c[0] + dx, y + dy, t.c[1] + dz); fly = null; },
   };
