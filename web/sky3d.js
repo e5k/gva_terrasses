@@ -1,7 +1,7 @@
 // Night sky for the 3D view: Yale Bright Star catalogue (to mag 5.2), the moon with its phase, and the bright
 // planets, placed for Geneva at the HUD date/time. Positions come from astronomy-engine (MIT, loaded lazily);
 // the stars turn as one rotation (local sidereal time + latitude), so a slider tick costs one matrix.
-// Look follows e5k.github.io/scene: amber grainy moon clipped by its terminator, cream faceted stars.
+// Look: flat cream moon with a crisp terminator, cream faceted stars; planet names show on click.
 import * as THREE from "three";
 
 const D2R = Math.PI / 180;
@@ -61,51 +61,24 @@ function labelTex(text) {               // mono kicker, like the app's credits
   });
 }
 
-// the moon of e5k.github.io/scene: amber disc with warm grain, lit part bounded by the limb and an elliptical
-// terminator, two warm halos following the lit shape. Drawn with the lit side to the right (+x), sprite rotation
-// turns it towards the sun.
-const MOON_PX = 256, MOON_R = 0.2 * MOON_PX;   // halos must fade out inside the canvas
-let grain = null;
-function grainCanvas() {
-  if (grain) return grain;
-  const n = 96, c = document.createElement("canvas"); c.width = c.height = n;
-  const g = c.getContext("2d"), im = g.createImageData(n, n);
-  // value noise, 3 octaves (same idea as the site's feTurbulence + warm colour matrix)
-  const rnd = (x, y, s) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
-  const vn = (x, y, f, s) => {
-    const X = x * f, Y = y * f, i = Math.floor(X), j = Math.floor(Y), u = X - i, v = Y - j;
-    const a = rnd(i, j, s), b = rnd(i + 1, j, s), cc = rnd(i, j + 1, s), d = rnd(i + 1, j + 1, s);
-    return (a * (1 - u) + b * u) * (1 - v) + (cc * (1 - u) + d * u) * v;
-  };
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const t = (vn(x, y, 0.08, 1) * 0.5 + vn(x, y, 0.2, 2) * 0.3 + vn(x, y, 0.45, 3) * 0.2);
-    const k = (y * n + x) * 4;
-    im.data[k] = 255 * (0.3 + 0.7 * t); im.data[k + 1] = 255 * (0.2 + 0.55 * t); im.data[k + 2] = 255 * (0.05 + 0.18 * t); im.data[k + 3] = 255;
-  }
-  g.putImageData(im, 0, 0);
-  return (grain = c);
-}
+// flat moon in the app's style (like the sun disc): cream disc with a crisp terminator, soft cream glow that
+// grows with the phase, the dark side a faint teal. Drawn with the lit side to the right (+x); the sprite's
+// rotation turns it towards the sun.
+const MOON_PX = 256, MOON_R = 0.16 * MOON_PX;
 function drawMoon(g, frac) {
   const w = MOON_PX, cx = w / 2, cy = w / 2, r = MOON_R;
   g.clearRect(0, 0, w, w);
-  const lit = new Path2D();
-  for (let y = -r; y <= r; y += 1) lit.lineTo(cx + Math.sqrt(Math.max(0, r * r - y * y)), cy + y);
-  for (let y = r; y >= -r; y -= 1) lit.lineTo(cx + (1 - 2 * frac) * Math.sqrt(Math.max(0, r * r - y * y)), cy + y);
-  lit.closePath();
-  // halos: radial glows centred on the lit part's centroid, stronger for a fuller moon
-  const hx = cx + r * (1 - frac) * 0.85;
-  for (const [rad, col, a] of [[r * 2.3, "233,187,113", 0.10 + 0.14 * frac], [r * 1.5, "255,225,160", 0.18 + 0.22 * frac]]) {
-    const gr = g.createRadialGradient(hx, cy, r * 0.4, hx, cy, rad);
-    gr.addColorStop(0, `rgba(${col},${(a * frac ** 0.5).toFixed(3)})`); gr.addColorStop(1, `rgba(${col},0)`);
-    g.fillStyle = gr; g.fillRect(0, 0, w, w);
-  }
-  // earthshine: the dark disc stays faintly visible
-  g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = "rgba(38,108,106,0.12)"; g.fill();
+  const gl = g.createRadialGradient(cx, cy, r * 0.9, cx, cy, w * 0.36);
+  gl.addColorStop(0, `rgba(245,233,207,${(0.04 + 0.16 * frac).toFixed(3)})`); gl.addColorStop(1, "rgba(245,233,207,0)");
+  g.fillStyle = gl; g.fillRect(0, 0, w, w);
+  g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = "#16384a"; g.fill();   // opaque: hides the stars behind the dark side
   if (frac < 0.005) return;
-  g.save(); g.clip(lit);
-  g.fillStyle = "#eab14e"; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
-  g.globalAlpha = 0.65; g.imageSmoothingEnabled = true; g.drawImage(grainCanvas(), cx - r, cy - r, 2 * r, 2 * r);
-  g.restore();
+  const lit = new Path2D();
+  lit.moveTo(cx, cy - r);
+  for (let y = -r; y <= r; y += 0.5) lit.lineTo(cx + Math.sqrt(Math.max(0, r * r - y * y)), cy + y);
+  for (let y = r; y >= -r; y -= 0.5) lit.lineTo(cx + (1 - 2 * frac) * Math.sqrt(Math.max(0, r * r - y * y)), cy + y);
+  lit.closePath();
+  g.fillStyle = "#f5e9cf"; g.fill(lit);
 }
 
 export function createSky({ scene, lat, lon, height = 380 }) {
@@ -152,7 +125,21 @@ export function createSky({ scene, lat, lon, height = 380 }) {
   const moonTex = new THREE.CanvasTexture(moonCan); moonTex.colorSpace = THREE.SRGBColorSpace;
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex, fog: false, depthWrite: false, transparent: true }));
   moon.visible = false; moon.renderOrder = -1; scene.add(moon);
-  let drawnFrac = -1;
+  let drawnFrac = -1, shownLabel = -1;
+  const pv = new THREE.Vector3();
+  /** click at (px, py) in canvas pixels: shows the name of the planet under it (or hides it); true if one was hit */
+  function pick(px, py, w, h, camera) {
+    let best = -1, bd = 16;
+    PLANETS.forEach((_, i) => {
+      if (!planets.visible || !st.pVis[i]) return;
+      pv.copy(st.pDir[i]).multiplyScalar(R_STARS * 0.98).add(camera.position).project(camera);
+      if (pv.z > 1) return;
+      const d = Math.hypot((pv.x + 1) / 2 * w - px, (1 - pv.y) / 2 * h - py);
+      if (d < bd) { bd = d; best = i; }
+    });
+    shownLabel = best >= 0 && best !== shownLabel ? best : -1;
+    return best >= 0;
+  }
 
   const st = { night: 0, moonDir: new THREE.Vector3(0, -1, 0), moonEl: -90, frac: 0, pDir: PLANETS.map(() => new THREE.Vector3()), pVis: [] };
   const rot = new THREE.Matrix4(), obs = () => new A.Observer(lat, lon, height);
@@ -208,7 +195,7 @@ export function createSky({ scene, lat, lon, height = 380 }) {
     planets.matrixWorld.copy(planets.matrix);
     for (const m of [stars.material, pMat]) { m.uniforms.uTime.value = now / 1000; m.uniforms.uPx.value = pxRatio; }
     labels.forEach((s, i) => {
-      s.visible = planets.visible && !!st.pVis[i];
+      s.visible = planets.visible && !!st.pVis[i] && i === shownLabel;
       if (s.visible) s.position.copy(st.pDir[i]).multiplyScalar(R_STARS * 0.97).add(c);
       s.material.opacity = st.night;
     });
@@ -227,7 +214,7 @@ export function createSky({ scene, lat, lon, height = 380 }) {
 
   return {
     ready: Promise.all([ready, loaded]),
-    update, frame, moon,
+    update, frame, moon, pick,
     info: () => ({ moonEl: st.moonEl, moonFrac: st.frac, moonDir: st.moonDir, night: st.night }),
   };
 }

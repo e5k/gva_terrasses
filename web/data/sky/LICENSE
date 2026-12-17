@@ -1,6 +1,5 @@
 stars.bin: Yale Bright Star Catalogue (5th ed.) positions, magnitudes and B-V to mag 5.2, repacked
 from d3-celestial data/stars.6.json (https://github.com/ofrohn/d3-celestial) as float32 [ra deg, dec deg, mag, B-V].
-sun.webp: e5k.github.io scene artwork (c) e5k.
 
 Copyright (c) 2015, Olaf Frohn
 All rights reserved.

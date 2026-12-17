@@ -440,23 +440,9 @@ export async function create(container, opts) {
   }), fog: false, depthWrite: false }));
   sunDisc.scale.set(520, 520, 1);
   scene.add(arc, sunDisc);
-  {   // the painted sun of e5k.github.io/scene, over a soft warm glow (the gradient above stays until it loads)
-    const img = new Image();
-    img.onload = () => {
-      const old = sunDisc.material.map;
-      sunDisc.material.map = spriteTex((g, w) => {
-        const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-        r.addColorStop(0, "rgba(255,225,166,0.55)"); r.addColorStop(0.35, "rgba(245,183,78,0.3)"); r.addColorStop(1, "rgba(245,183,78,0)");
-        g.fillStyle = r; g.fillRect(0, 0, w, w);
-        const s = w * 0.62; g.drawImage(img, (w - s) / 2, (w - s) / 2, s, s);
-      }, 256, 256);
-      sunDisc.material.needsUpdate = true; old.dispose();
-    };
-    img.src = "data/sky/sun.webp";
-  }
   // night sky: stars, moon with its phase, bright planets (sky3d.js); the moon also lights the scene at night
   const sky = createSky({ scene, lat: E.LAT, lon: E.LON });
-  sky.moon.scale.set(470, 470, 1);
+  sky.moon.scale.set(520, 520, 1);   // same size as the sun disc
   sky.ready.then(() => applySun());
   const MOONLIGHT = new THREE.Color(0xc7dcdc);
   const dirVec = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
@@ -520,6 +506,7 @@ export async function create(container, opts) {
     const r = renderer.domElement.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     ndc.set((px / r.width) * 2 - 1, -(py / r.height) * 2 + 1);
+    if (sky.pick(px, py, r.width, r.height, camera)) return;   // planet: toggle its name
     ray.setFromCamera(ndc, camera);
     let best = -1, bd = 14;                // markers are screen-sized: pick in screen space
     const v = new THREE.Vector3();
