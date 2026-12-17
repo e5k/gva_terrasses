@@ -7,7 +7,7 @@ import { LineSegments2 } from "./vendor/three/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "./vendor/three/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
-import { createSky, SKY_D, lower } from "./sky3d.js";
+import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -168,7 +168,8 @@ export async function create(container, opts) {
     const g = skyCan.getContext("2d"), grd = g.createLinearGradient(0, 0, 0, 256);
     grd.addColorStop(0, `#${top.getHexString()}`); grd.addColorStop(0.7, `#${hor.getHexString()}`); grd.addColorStop(1, `#${hor.getHexString()}`);
     g.fillStyle = grd; g.fillRect(0, 0, 2, 256); skyTex.needsUpdate = true;
-    scene.fog.color.copy(hor).multiplyScalar(0.8);   // ground haze a touch darker than the sky: a soft horizon line
+    scene.fog.color.copy(hor).multiplyScalar(0.8);
+    skyline.colour(hor, mix(C.steel, C.abyss, (2 - el) / 10));   // ground haze a touch darker than the sky: a soft horizon line
   }
 
   // ---------------------------------------------------------------- terrain tiles (LOD 1/2/4 m), faceted toon
@@ -209,6 +210,7 @@ export async function create(container, opts) {
     const plane = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), baseMat);
     plane.position.y = GL; scene.add(plane);
   }
+  const skyline = createSkyline({ scene, centre: new THREE.Vector3(W * R / 2, 0, H * R / 2), base: meta.base || 0, groundY: GL });
   const idxCache = {};
   function indices(n) {
     if (idxCache[n]) return idxCache[n];
@@ -469,7 +471,7 @@ export async function create(container, opts) {
   // night sky: stars, moon with its phase, bright planets (sky3d.js); the moon also lights the scene at night
   const sky = createSky({ scene, lat: E.LAT, lon: E.LON });
   sky.moon.scale.setScalar(SKY_D * 0.2);   // same size as the sun disc
-  sky.ready.then(() => applySun());
+  Promise.all([sky.ready, skyline.ready]).then(() => applySun());
   const MOONLIGHT = new THREE.Color(0xc7dcdc);
   const dirVec = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
 
@@ -650,6 +652,7 @@ export async function create(container, opts) {
     const dip = Math.asin(Math.max(0, Math.min(0.5, (camera.position.y - GL) / SKY_D)));
     sunDisc.position.copy(lower(d, dip, anchor)).multiplyScalar(SKY_D).add(camera.position);
     sky.frame(camera, dip, d, now, renderer.getPixelRatio());
+    skyline.frame(camera, dip);
     // markers keep their screen size; stems scale with distance so tags float above the roofs
     const lift = Math.max(25, dist * 0.09);
     for (const x of T) { const s = x.state === "off" ? S_DOT * 0.7 : S_DOT; x.dot.scale.set(s, s, 1); }

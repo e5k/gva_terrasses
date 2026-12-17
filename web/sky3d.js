@@ -232,3 +232,54 @@ export function createSky({ scene, lat, lon, height = 380 }) {
     info: () => ({ moonEl: st.moonEl, moonFrac: st.frac, moonDir: st.moonDir, night: st.night }),
   };
 }
+
+// Schematic mountain skyline in three flat layers with parallax: near (Salève) and mid (Jura, Voirons) ridges
+// are world-fixed walls on circles round the scene centre, so they slide against each other as the camera
+// moves; the far Alps sit on the sky sphere round the camera like the stars. Elevations come from
+// data/sky/skyline.json (tools/skyline.py), as seen from the scene centre.
+export function createSkyline({ scene, centre, base, groundY }) {
+  const layers = [];
+  const ready = fetch("data/sky/skyline.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(S => {
+    const n = S.far.length, step = S.step * D2R;
+    const mk = (key, order) => {
+      const pos = new Float32Array((n + 1) * 6), idx = [];
+      for (let k = 0; k < n; k++) { const a = 2 * k, b = 2 * (k + 1); idx.push(a, a + 1, b, b, a + 1, b + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1d3b47, side: THREE.DoubleSide, fog: false }));
+      m.frustumCulled = false; m.renderOrder = order; scene.add(m);
+      const L = { m, pos, el: S[key].map(e => Math.max(e, 0.15) * D2R), n, step, k: { far: 0.35, mid: 0.58, near: 0.78 }[key] };
+      layers.push(L); return L;
+    };
+    const eyeY = S.eye - base;          // viewpoint the skyline was computed from, in scene height
+    // world-fixed ridges: top at the elevation seen from the centre, foot below the ground plane
+    for (const [key, R] of [["mid", 11000], ["near", 6800]]) {
+      const L = mk(key, -5);
+      for (let k = 0; k <= n; k++) {
+        const az = (k % n) * step, e = L.el[k % n], x = centre.x + Math.sin(az) * R, z = centre.z - Math.cos(az) * R;
+        L.pos.set([x, eyeY + Math.tan(e) * R, z, x, groundY - 30, z], 6 * k);
+      }
+      L.m.geometry.attributes.position.needsUpdate = true;
+    }
+    mk("far", -6).sky = true;          // rebuilt round the camera in frame()
+  }).catch(e => console.warn("sky: skyline", e));
+  let lastDip = -1;
+  const v = new THREE.Vector3(), w = new THREE.Vector3();
+  return {
+    ready,
+    frame(camera, dip) {
+      const L = layers.find(l => l.sky); if (!L) return;
+      L.m.position.copy(camera.position);
+      if (Math.abs(dip - lastDip) < 0.0003) return;
+      lastDip = dip;
+      const D = SKY_D * 0.93;
+      for (let k = 0; k <= L.n; k++) {
+        const az = (k % L.n) * L.step, e = L.el[k % L.n];
+        lower(v.set(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e)), dip, w).multiplyScalar(D);
+        L.pos.set([w.x, w.y, w.z, w.x, w.y - D * 0.2, w.z], 6 * k);
+      }
+      L.m.geometry.attributes.position.needsUpdate = true;
+    },
+    /** flat colours: each layer a step from the sky's horizon colour towards the ground tone (aerial perspective) */
+    colour(hor, ground) { layers.forEach(L => L.m.material.color.copy(hor).lerp(ground, L.k)); },
+  };
+}
