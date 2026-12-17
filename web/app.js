@@ -430,6 +430,8 @@ function bind() {
     L("https://www.openstreetmap.org/copyright", src.osm),
     src.transit ? L(`https://data.opentransportdata.swiss/fr/dataset/timetable-${year}-gtfs2020`, src.transit) : "",
     "météo " + L("https://open-meteo.com/", "Open-Meteo"),
+    "étoiles " + L("https://github.com/ofrohn/d3-celestial", "Yale BSC via d3-celestial"),
+    "lune et planètes " + L("https://github.com/cosinekitty/astronomy", "Astronomy Engine"),
   ].filter(Boolean);
   $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : ombre des arbres selon la saison du vol LiDAR, parasols et stores non pris en compte.`;
   await onDate();
@@ -564,9 +566,10 @@ function syncHud() {
   if (!V3) return;
   V3.setTime(S.dep);
   const s = V3.sunInfo();
-  $("sun3d").textContent = s.el <= 0 ? "Soleil couché" : s.blocked ? "Soleil derrière le relief" : `Soleil ${s.el.toFixed(0)}° · azimut ${s.az.toFixed(0)}°`;
+  const moon = s.el <= 0 && s.moonEl > 0 ? ` · Lune ${Math.round(s.moonFrac * 100)} %` : "";
+  $("sun3d").textContent = (s.el <= 0 ? "Soleil couché" : s.blocked ? "Soleil derrière le relief" : `Soleil ${s.el.toFixed(0)}° · azimut ${s.az.toFixed(0)}°`) + moon;
   // band: daylight, or the selected terrace's sun
-  const from = 300, to = 1320, stops = [];
+  const from = 300, to = 1435, stops = [];
   let prev = null, start = from;
   for (let m = from; m <= to; m += 5) {
     const on = m < to && (S.sel >= 0 ? SUN.pct[S.sel * 1440 + m] >= S.thr : SUN.el[m] > 0);
@@ -630,7 +633,7 @@ function bind3d() {
     if (playing) { clearInterval(playing); playing = 0; $("play").textContent = "▶"; routeTimes(); return; }
     $("play").textContent = "❚❚";
     playing = setInterval(() => {
-      S.dep = S.dep >= 1320 ? 300 : S.dep + 5; $("time").value = E.fmtMin(S.dep); syncHud();
+      S.dep = S.dep >= 1435 ? 300 : S.dep + 5; $("time").value = E.fmtMin(S.dep); syncHud();
     }, 80);
   });
 }

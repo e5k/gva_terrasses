@@ -78,7 +78,7 @@ Code and app: © e5k, [CC BY-NC 4.0](LICENSE) (attribution, non-commercial).
 
 Bundled libraries keep their own licences (`web/vendor/`): Leaflet (BSD-2-Clause), SunCalc
 (BSD-2-Clause), opening_hours.js (LGPL-3.0, <https://github.com/opening-hours/opening_hours.js>),
-three.js (MIT).
+three.js (MIT), Astronomy Engine (MIT, `astronomy.min.mjs`, moon and planet positions).
 
 ## Data sources and credits
 
@@ -91,4 +91,5 @@ The built data in `web/data` is derived from these sources, which keep their own
 | © OpenStreetMap contributors | buildings, streets, venues and opening hours | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/): the OSM-derived files in `web/data` (graph.json, terraces.json) are under ODbL |
 | opentransportdata.swiss (GTFS) | public transport timetable | opentransportdata.swiss terms of use, attribution |
 | Copernicus DEM GLO-30 | mountain horizon | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA |
+| Yale Bright Star Catalogue via [d3-celestial](https://github.com/ofrohn/d3-celestial) | night-sky stars in the 3D view (`web/data/sky/stars.bin`) | BSD-3-Clause, © 2015 Olaf Frohn (see `web/data/sky/LICENSE`) |
 | Open-Meteo | cloud cover shown in the header | [CC BY 4.0](https://open-meteo.com/en/license), free tier for non-commercial use |

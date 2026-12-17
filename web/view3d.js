@@ -7,6 +7,7 @@ import { LineSegments2 } from "./vendor/three/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "./vendor/three/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
+import { createSky } from "./sky3d.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -439,6 +440,25 @@ export async function create(container, opts) {
   }), fog: false, depthWrite: false }));
   sunDisc.scale.set(520, 520, 1);
   scene.add(arc, sunDisc);
+  {   // the painted sun of e5k.github.io/scene, over a soft warm glow (the gradient above stays until it loads)
+    const img = new Image();
+    img.onload = () => {
+      const old = sunDisc.material.map;
+      sunDisc.material.map = spriteTex((g, w) => {
+        const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+        r.addColorStop(0, "rgba(255,225,166,0.55)"); r.addColorStop(0.35, "rgba(245,183,78,0.3)"); r.addColorStop(1, "rgba(245,183,78,0)");
+        g.fillStyle = r; g.fillRect(0, 0, w, w);
+        const s = w * 0.62; g.drawImage(img, (w - s) / 2, (w - s) / 2, s, s);
+      }, 256, 256);
+      sunDisc.material.needsUpdate = true; old.dispose();
+    };
+    img.src = "data/sky/sun.webp";
+  }
+  // night sky: stars, moon with its phase, bright planets (sky3d.js); the moon also lights the scene at night
+  const sky = createSky({ scene, lat: E.LAT, lon: E.LON });
+  sky.moon.scale.set(470, 470, 1);
+  sky.ready.then(() => applySun());
+  const MOONLIGHT = new THREE.Color(0xc7dcdc);
   const dirVec = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
   let arcDate = null;
   function drawArc(date) {
@@ -465,8 +485,19 @@ export async function create(container, opts) {
     hemi.intensity = p.el > 0 ? 1.25 : 0.7;
     hemi.color.set(p.el > 0 ? 0x7fb7b0 : 0x3a6b78);
     sun.userData.dir = dirVec(p.az, p.el);
+    sun.userData.light = sun.userData.dir;
     sunDisc.visible = p.el > -1;
     paintSky(p.el);
+    // after dusk the same shadow-casting light follows the moon, cool and as strong as its phase
+    sky.update(E.localMinuteToUTC(st.date, st.minute), p.el);
+    const mi = sky.info();
+    sunInfo.moonEl = mi.moonEl; sunInfo.moonFrac = mi.moonFrac;
+    if (p.el < -1 && mi.moonEl > farH(((Math.atan2(mi.moonDir.x, -mi.moonDir.z) / Math.PI * 180) + 360) % 360)) {
+      const up = Math.min(1, mi.moonEl / 8), night = Math.min(1, (-p.el - 1) / 5);
+      sun.intensity = 1.1 * mi.moonFrac * up * night;
+      sun.color.copy(MOONLIGHT);
+      sun.userData.light = mi.moonDir.clone();
+    }
     if (arcDate !== st.date) drawArc(st.date);
     colourTerraces();
   }
@@ -603,14 +634,16 @@ export async function create(container, opts) {
     if (now - last > 200) { updateLOD(); last = now; }
     pumpLOD();
     const t = controls.target, d = sun.userData.dir || new THREE.Vector3(0, 1, 0), dist = camera.position.distanceTo(t);
+    const ld = sun.userData.light || d;
     const ext = Math.max(250, Math.min(1600, dist * 0.9));
     if (Math.abs(ext - sun.shadow.camera.right) > 20) {
       Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext });
       sun.shadow.camera.updateProjectionMatrix();
     }
-    sun.target.position.copy(t); sun.position.copy(t).addScaledVector(d, 3000);
+    sun.target.position.copy(t); sun.position.copy(t).addScaledVector(ld, 3000);
     anchor.set(t.x, 0, t.z);
     arc.position.copy(anchor); sunDisc.position.copy(d).multiplyScalar(R_ARC).add(anchor);
+    sky.frame(camera, anchor, R_ARC, d, now, renderer.getPixelRatio());
     // markers keep their screen size; stems scale with distance so tags float above the roofs
     const lift = Math.max(25, dist * 0.09);
     for (const x of T) { const s = x.state === "off" ? S_DOT * 0.7 : S_DOT; x.dot.scale.set(s, s, 1); }
