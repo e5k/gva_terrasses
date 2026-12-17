@@ -617,7 +617,9 @@ export async function create(container, opts) {
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), inkMat); quad.frustumCulled = false;
   const qScene = new THREE.Scene(); qScene.add(quad);
+  renderer.info.autoReset = false;         // count draw calls over the whole frame (all passes), not the last pass
   function render() {
+    renderer.info.reset();
     if (layersDirty) assignLayers();
     camera.layers.set(0);
     renderer.setRenderTarget(rt); renderer.render(scene, camera);
