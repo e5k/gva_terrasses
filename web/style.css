@@ -242,3 +242,9 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .spop.small{font-size:10px;top:-80px}
 
 .santa [hidden]{display:none!important}   /* .sbanner etc. set display, which beat the hidden attribute */
+.santa .smenu{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin:6px 0 14px}
+.santa .smenu .sbtn{display:flex;gap:10px;align-items:center;justify-content:flex-start;font-size:10px;padding:10px 12px;margin:4px}
+.santa .smenu .sbtn span{color:var(--orange)}
+.santa .smenu .sbtn.on span,.santa .smenu .sbtn:hover span{color:#031f29}
+.santa .sbanner.award .strophy{width:96px;height:96px;image-rendering:pixelated;animation:sblink .3s steps(1) infinite}
+.santa .sbanner.award b{animation:scolor .3s steps(1) infinite}

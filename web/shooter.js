@@ -8,11 +8,22 @@
 
 import { toLV95 } from "./view3d.js";
 
-const START = [6.14185, 46.19745];                   // lon/lat: north end of the Plaine de Plainpalais
+const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
+const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
 const CACHES = [                                     // LV95 address points (SITG atlas culturel)
   { id: "amp", at: [2499490, 1117785], name: "AMPLI-CANON", where: "L'USINE" },
   { id: "jet", at: [2499913, 1118648], name: "JET D'EAU", where: "L'ECURIE" },
 ];
+// four melee weapons, hidden each game in four of these spots, drawn at random
+const SPOTS = [
+  { where: "BONGO JOE", ll: [6.141682, 46.204748] }, { where: "LA JONQUILLE", ll: [6.134813, 46.203081] },
+  { where: "LES GROTTES", ll: [6.13955, 46.21025] }, { where: "JARDIN ANGLAIS", ll: [6.15005, 46.20385] },
+  { where: "BAINS DES PAQUIS", ll: [6.15395, 46.21015] }, { where: "HORACE", ll: [6.135051, 46.203097] },
+  { where: "LE FIX", ll: [6.147181, 46.219344] }, { where: "L'ALHAMBRA", lv: [2500265, 1117634] },
+  { where: "LES PAQUIS", ll: [6.14805, 46.21055] },
+];
+const MELEE = ["hammer", "bat", "saw", "katana"];
+const ORDER = ["pistol", "amp", "jet", ...MELEE];
 const EYE = 1.65, BODY_R = 0.4, WALK = 6, RUN = 11;  // m, m/s
 const FOG = [260, 1400];
 const BEST_KEY = "shoot-best", MUTE_KEY = "santa-mute";
@@ -28,6 +39,11 @@ const WEAPONS = {
   pistol: { name: "PETOIRE", cool: 0.28 },
   amp:    { name: "AMPLI-CANON", cool: 0.9, max: 12, regen: 6 },     // charges, +1 every regen s
   jet:    { name: "JET D'EAU", max: 100, use: 22, refill: 9 },       // tank %, %/s firing, %/s refill
+  // melee: reach m, damage, seconds a swing, knockback m/s, hits several in the arc?
+  hammer: { name: "MARTEAU", reach: 2.3, dmg: 2, swing: 0.32, kb: 4 },
+  bat:    { name: "BATTE", reach: 2.7, dmg: 2, swing: 0.45, kb: 16 },
+  saw:    { name: "TRONCONNEUSE", reach: 2.4, dps: 6, max: 100, use: 12, refill: 5 },
+  katana: { name: "KATANA", reach: 3.0, dmg: 4, swing: 0.38, kb: 6, multi: true },
 };
 
 export function startShooter(V3, app) {
@@ -296,6 +312,17 @@ export function startShooter(V3, app) {
     m.scale.setScalar(2); m.position.set(x, groundAt(x, z) + 0.6, z); m.castShadow = true;
     scene.add(m); return { ...c, m, x, z };
   });
+  const spotList = SPOTS.map(sp => {
+    const [x0, z0] = sp.lv ? X.lv95ToScene(...sp.lv) : X.lv95ToScene(...toLV95(...sp.ll)), [x, z] = nearestReach(Math.round(x0), Math.round(z0));
+    const m = new THREE.Mesh(undefined, toon({ emissive: 0x6a6a6a })); m.scale.setScalar(3); m.castShadow = true; m.visible = false;
+    m.position.set(x, groundAt(x, z) + 0.6, z); scene.add(m);
+    const c = { id: null, where: sp.where, m, x, z, taken: true }; cacheMeshes.push(c); return c;
+  });
+  function hideMelee() {               // shuffle: the four melee weapons go to four of the nine spots
+    const pool = spotList.slice().sort(() => Math.random() - 0.5);
+    spotList.forEach(c => { c.id = null; c.taken = true; c.m.visible = false; });
+    MELEE.forEach((w, k) => { const c = pool[k]; c.id = w; c.name = WEAPONS[w].name; c.taken = false; c.m.visible = true; c.m.geometry = VM[w]; });
+  }
   // weapons in hand (camera space: x right, y up, -z ahead)
   const VM = {
     pistol: vox([[-0.025, -0.03, -0.24, 0.025, 0.025, 0, COL.gun], [-0.02, -0.15, -0.06, 0.02, -0.03, 0, COL.gunL],
@@ -305,6 +332,16 @@ export function startShooter(V3, app) {
     jet: vox([[-0.05, -0.06, -0.12, 0.05, 0.05, 0.12, COL.teal], [-0.052, -0.02, -0.122, 0.052, 0.0, 0.122, COL.cream],
       [-0.015, -0.02, -0.4, 0.015, 0.015, -0.12, COL.steel], [-0.02, -0.025, -0.42, 0.02, 0.02, -0.39, COL.gunL],
       [-0.035, -0.17, -0.05, 0.035, -0.06, 0.04, COL.skin]]),
+    hammer: vox([[-0.018, -0.12, -0.018, 0.018, 0.2, 0.018, COL.belt], [-0.03, 0.18, -0.1, 0.03, 0.24, 0.06, COL.gunL],
+      [-0.03, 0.17, -0.11, 0.03, 0.25, -0.08, COL.gun], [-0.035, -0.17, -0.035, 0.035, -0.07, 0.035, COL.skin]]),
+    bat: vox([[-0.018, -0.12, -0.018, 0.018, 0.12, 0.018, COL.belt], [-0.028, 0.12, -0.028, 0.028, 0.42, 0.028, 0xc89a5a],
+      [-0.034, 0.3, -0.034, 0.034, 0.5, 0.034, 0xd8aa6a], [-0.035, -0.17, -0.035, 0.035, -0.07, 0.035, COL.skin]]),
+    saw: vox([[-0.06, -0.08, -0.12, 0.06, 0.05, 0.08, COL.orange], [-0.05, 0.05, -0.04, 0.05, 0.08, 0.05, COL.gun],
+      [-0.012, -0.05, -0.5, 0.012, 0.02, -0.12, COL.silver], [-0.014, -0.06, -0.5, 0.014, -0.045, -0.12, COL.gun],
+      [-0.014, 0.015, -0.5, 0.014, 0.03, -0.12, COL.gun], [-0.035, -0.17, -0.02, 0.035, -0.07, 0.05, COL.skin]]),
+    katana: vox([[-0.016, -0.12, -0.016, 0.016, 0.06, 0.016, COL.black], [-0.04, 0.06, -0.04, 0.04, 0.075, 0.04, COL.amber],
+      [-0.008, 0.075, -0.02, 0.008, 0.62, 0.016, COL.silver], [-0.008, 0.6, -0.02, 0.008, 0.66, 0.0, COL.silver],
+      [-0.035, -0.17, -0.035, 0.035, -0.07, 0.035, COL.skin]]),
   };
   const vmMat = toon({ emissive: 0x555555 });
   const vm = new THREE.Mesh(VM.pistol, vmMat); vm.renderOrder = 9; scene.add(vm);
@@ -384,19 +421,17 @@ export function startShooter(V3, app) {
   function signMat(name) {
     let m = signMats.get(name); if (m) return m;
     const text = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();   // the pixel font has no accents
-    const fs = 16, padX = 14, arrowH = 0, cv = document.createElement("canvas"), g = cv.getContext("2d");
+    const fs = 16, cv = document.createElement("canvas"), g = cv.getContext("2d");
     g.font = `${fs}px "Press Start 2P", monospace`;
-    const w = Math.ceil(g.measureText(text).width) + padX * 2, h = fs + 20;
-    cv.width = w + 8; cv.height = h + arrowH + 8;
+    cv.width = Math.ceil(g.measureText(text).width) + 8; cv.height = fs + 8;
     g.font = `${fs}px "Press Start 2P", monospace`; g.textBaseline = "middle"; g.textAlign = "center";
-    g.fillStyle = "#edb957"; g.fillRect(0, 0, w + 8, h + 8);                          // amber pixel border
-    g.fillStyle = "#031f29"; g.fillRect(4, 4, w, h);
-    g.fillStyle = "#edb957";                                                          // arrow down to the street
-    for (let r = 0; r < arrowH; r += 4) { const half = arrowH - r; g.fillRect((w + 8) / 2 - half, h + 8 + r - 4, half * 2, 4); }
-    g.fillStyle = "#f5e9cf"; g.fillText(text, (w + 8) / 2, 4 + h / 2 + 1);
+    const cx = cv.width / 2, cy = cv.height / 2 + 1;
+    g.fillStyle = "rgba(3,31,41,0.55)";                                      // a hairline dark edge so it reads on the sky
+    for (const [ox, oy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.fillText(text, cx + ox, cy + oy);
+    g.fillStyle = "#edb957"; g.fillText(text, cx, cy);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
-    m = new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5, fog: true });
+    m = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.8, depthWrite: false, fog: true });
     m.userData.aspect = cv.width / cv.height; signMats.set(name, m); return m;
   }
   // a double-headed pixel arrow under each plate, turned every frame to the street's direction on screen
@@ -404,8 +439,8 @@ export function startShooter(V3, app) {
     const cv = document.createElement("canvas"), g = cv.getContext("2d"), u = 4, A = [
       "..X..................X..", ".XX..................XX.", "XXXXXXXXXXXXXXXXXXXXXXXX", "XXXXXXXXXXXXXXXXXXXXXXXX", ".XX..................XX.", "..X..................X.."];
     cv.width = A[0].length * u + 8; cv.height = A.length * u + 8;
-    g.fillStyle = "#031f29";
-    A.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "X") for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.fillRect(4 + c * u + ox * 3, 4 + r * u + oy * 3, u, u); }));
+    g.fillStyle = "rgba(3,31,41,0.55)";
+    A.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "X") for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.fillRect(4 + c * u + ox * 2, 4 + r * u + oy * 2, u, u); }));
     g.fillStyle = "#edb957";
     A.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "X") g.fillRect(4 + c * u, 4 + r * u, u, u); }));
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
@@ -429,10 +464,10 @@ export function startShooter(V3, app) {
       const near = Math.abs(sg.x - pl.x) < 150 && Math.abs(sg.z - pl.z) < 150;
       if (near && !sg.s) {
         const m = signMat(sg.name); sg.s = new THREE.Sprite(m);
-        const hgt = 1.8; sg.s.scale.set(hgt * m.userData.aspect, hgt, 1); sg.s.center.set(0.5, 0);
+        const hgt = 1.0; sg.s.scale.set(hgt * m.userData.aspect, hgt, 1); sg.s.center.set(0.5, 0);
         sg.s.position.set(sg.x, surfaceAt(sg.x, sg.z) + 4.45, sg.z); signGroup.add(sg.s); added = true;
-        sg.ar = new THREE.Sprite(new THREE.SpriteMaterial({ map: arrowTex, alphaTest: 0.5, fog: true }));
-        sg.ar.scale.set(1.0 * arrowTex.userData.aspect, 1.0, 1); sg.ar.position.set(sg.x, surfaceAt(sg.x, sg.z) + 3.8, sg.z); signGroup.add(sg.ar);
+        sg.ar = new THREE.Sprite(new THREE.SpriteMaterial({ map: arrowTex, transparent: true, opacity: 0.8, depthWrite: false, fog: true }));
+        sg.ar.scale.set(0.8 * arrowTex.userData.aspect, 0.8, 1); sg.ar.position.set(sg.x, surfaceAt(sg.x, sg.z) + 4.0, sg.z); signGroup.add(sg.ar);
       }
       if (sg.s) sg.s.visible = sg.ar.visible = near;
     }
@@ -487,6 +522,16 @@ export function startShooter(V3, app) {
       s.connect(f).connect(g).connect(master); s.start(); hose = { s, g };
     } else if (!on && hose) { hose.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); hose.s.stop(ac.currentTime + 0.2); hose = null; }
   }
+  let saw = null;
+  function sawOn(on) {                 // two-stroke buzz: detuned sawtooths with a fast wobble
+    if (!audio()) return;
+    if (on && !saw) {
+      const g = ac.createGain(); g.gain.value = 0.09; g.connect(master);
+      const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 23; lg.gain.value = 18; lfo.connect(lg);
+      const os = [92, 184.5].map(f => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; lg.connect(o.frequency); o.connect(g); o.start(); return o; });
+      lfo.start(); saw = { g, os: [...os, lfo] };
+    } else if (!on && saw) { saw.g.gain.setTargetAtTime(0, ac.currentTime, 0.05); for (const o of saw.os) o.stop(ac.currentTime + 0.3); saw = null; }
+  }
   const sfx = {
     pistol() { noise(0.14, 2400, 300, 0.9, 0.7); tone(180, 0.09, 0.18, "square", 0, 0, 60); },
     enemyShot(vol, pan) { noise(0.12, 1800, 500, 1.1, 0.5 * vol, "bandpass", pan); },
@@ -501,6 +546,8 @@ export function startShooter(V3, app) {
       [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, k) => tone(f, 0.11, 0.18, "square", k * 0.075));
       for (const f of [1047, 1319, 1568]) tone(f, 0.55, 0.1, "square", 0.55);
     },
+    swing() { noise(0.18, 600, 2400, 0.8, 0.35); },
+    thud() { noise(0.12, 400, 90, 1, 0.7, "lowpass"); tone(110, 0.1, 0.2, "square", 0, 0, 50); },
     wave() { [392, 523, 659].forEach((f, k) => tone(f, 0.14, 0.14, "square", k * 0.12)); },
   };
 
@@ -515,7 +562,7 @@ export function startShooter(V3, app) {
     </div>
     <canvas class="smap" width="150" height="150"></canvas>
     <div class="shealth"><span class="slab">SANTE</span><span class="sblocks hp">${"<i></i>".repeat(10)}</span></div>
-    <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots"><i data-w="pistol">1</i><i data-w="amp">2</i><i data-w="jet">3</i></span></div>
+    <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots">${ORDER.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join("")}</span></div>
     <div class="sbtnbar"><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
     <div class="scross"></div>
     <div class="sperf" hidden></div>
@@ -547,6 +594,8 @@ export function startShooter(V3, app) {
     e.stopPropagation();
     if (b.dataset.a === "play") { if (ready) newGame(); }
     else if (b.dataset.a === "resume") resume();
+    else if (b.dataset.a.startsWith("w:")) pickWeapon(b.dataset.a.slice(2));
+    else if (b.dataset.a === "close") closeMenu();
     else if (b.dataset.a === "quit") stop();
   });
   let toastT = 0;
@@ -618,14 +667,16 @@ export function startShooter(V3, app) {
   const pl = { x: sx0, z: sz0, y: 0, hp: 100, bob: 0, shake: 0, moving: 0 };
   let score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
   let weapon = "pistol", coolT = 0, recoil = 0, firing = false;
-  const have = { pistol: true, amp: false, jet: false }, ammo = { amp: 0, jet: 0 };
+  const have = Object.fromEntries(ORDER.map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0 };
+  let swingT = 0, swingHit = false, awarded = false;
   const enemies = [];
   const mugCool = new Map(); let shownMugs = [], mugT = 0, flowT = 0, mapT = 0;
   const T3 = X.terraces.map((t, i) => ({ i, x: t.c[0], z: t.c[1] })).filter(t => reachAt(t.x, t.z));
-  {   // start: on the plaine, facing the old town
+  {   // start: in front of Cornavin station
     const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z;
-    pl.y = surfaceAt(x, z) + EYE; yaw = 0.35;
+    pl.y = surfaceAt(x, z) + EYE; yaw = START_YAW;
   }
+  hideMelee();
   const best0 = best();
 
   function hud() {
@@ -636,7 +687,7 @@ export function startShooter(V3, app) {
     q(".hp").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < n));
     q(".shealth").classList.toggle("low", pl.hp <= 30);
     q(".sname").textContent = WEAPONS[weapon].name;
-    q(".sammo").textContent = weapon === "pistol" ? "∞" : weapon === "amp" ? String(Math.floor(ammo.amp)) : `${Math.round(ammo.jet)}%`;
+    q(".sammo").textContent = weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" ? `${Math.round(ammo[weapon])}%` : "∞";
     q(".sslots").querySelectorAll("i").forEach(d => { d.classList.toggle("have", have[d.dataset.w]); d.classList.toggle("on", d.dataset.w === weapon); });
   }
 
@@ -878,6 +929,19 @@ export function startShooter(V3, app) {
         damage(e, 3, dx / d * 14, dz / d * 14, 1.4);
       }
       alertNear(120); hud();
+    } else if (weapon === "saw") {
+      const on = firing && ammo.saw > 0;
+      sawOn(on);
+      if (!on) { if (firing && ammo.saw <= 0 && coolT <= 0) { sfx.empty(); coolT = 0.4; } return; }
+      ammo.saw = Math.max(0, ammo.saw - WEAPONS.saw.use * dt); recoil = Math.max(recoil, 0.25 + Math.random() * 0.2);
+      for (const e of meleeTargets(WEAPONS.saw.reach, 0.8)) {
+        e.sawD = (e.sawD || 0) + dt * WEAPONS.saw.dps;
+        if (Math.random() < dt * 30) { const [a, b, c] = sph(); emit(e.x, e.y + 1.1, e.z, a * 3, Math.abs(b) * 3, c * 3, COL.red, 0.5); }
+        if (e.sawD >= 1) { e.sawD -= 1; damage(e, 1, 0, 0, 0.2); }
+      }
+    } else if (MELEE.includes(weapon)) {
+      if (coolT > 0 || !firing || swingT > 0) return;
+      const W = WEAPONS[weapon]; swingT = W.swing; swingHit = false; coolT = W.swing + 0.05; sfx.swing();
     } else if (weapon === "jet") {
       const on = firing && ammo.jet > 0;
       hoseOn(on);
@@ -892,13 +956,33 @@ export function startShooter(V3, app) {
       if (h) { h.e.jetD = (h.e.jetD || 0) + dt * 6; if (h.e.jetD >= 1) { h.e.jetD -= 1; damage(h.e, 1, fwd.x * 5, fwd.z * 5, 0.3); } else { h.e.kx += fwd.x * 12 * dt; h.e.kz += fwd.z * 12 * dt; } }
     }
   }
+  function meleeTargets(reach, arc) {   // villains in front of you, within reach (horizontal arc in radians)
+    const hx = Math.sin(yaw), hz = -Math.cos(yaw);
+    return enemies.filter(e => {
+      const dx = e.x - pl.x, dz = e.z - pl.z, d = Math.hypot(dx, dz);
+      return d < reach + 0.4 && (d < 0.6 || (dx * hx + dz * hz) / d > Math.cos(arc)) && Math.abs(e.y + 1 - (pl.y - 0.6)) < 1.6;
+    }).sort((a, b) => Math.hypot(a.x - pl.x, a.z - pl.z) - Math.hypot(b.x - pl.x, b.z - pl.z));
+  }
+  function swingStep(dt) {             // halfway through the swing, the blow lands
+    if (swingT <= 0) return;
+    const W = WEAPONS[weapon]; swingT -= dt;
+    if (!swingHit && swingT < W.swing * 0.55) {
+      swingHit = true;
+      const hit = meleeTargets(W.reach, W.multi ? 1.0 : 0.7), hx = Math.sin(yaw), hz = -Math.cos(yaw);
+      for (const e of W.multi ? hit : hit.slice(0, 1)) {
+        damage(e, W.dmg, hx * W.kb, hz * W.kb, weapon === "bat" ? 0.8 : 0.2);
+        for (let k = 0; k < 12; k++) { const [a, b, c] = sph(); emit(e.x, e.y + 1.2, e.z, a * 3, Math.abs(b) * 3, c * 3, k % 2 ? PAL.cream : COL.red, 0.5); }
+      }
+      if (hit.length) { sfx.thud(); pl.shake = 0.08; }
+    }
+  }
   function alertNear(r) { for (const e of enemies) if (Math.hypot(e.x - pl.x, e.z - pl.z) < r) { e.seeT = 0; e.patrol = 0; } }
   let flashT = 0;
   function showFlash() { flashT = 0.06; }
   function flash(col, a) { flashA = a; X.flash(col, a); }
   function setWeapon(w) {
     if (!have[w] || w === weapon) return;
-    hoseOn(false); weapon = w; vm.geometry = VM[w]; recoil = -0.6; coolT = Math.max(coolT, 0.25); hud();
+    hoseOn(false); sawOn(false); swingT = 0; weapon = w; vm.geometry = VM[w]; recoil = -0.6; coolT = Math.max(coolT, 0.25); hud();
   }
 
   // ---------------------------------------------------------------- pickups
@@ -929,9 +1013,11 @@ export function startShooter(V3, app) {
       if (d < 25 && Math.random() < dt * 8) emit(c.x + rnd(-0.8, 0.8), c.m.position.y + rnd(0, 1.2), c.z + rnd(-0.8, 0.8), 0, 1.2, 0, PAL.amber, 0.8, 0, false);
       if (d < 2.2 && mode === "play") {
         c.taken = true; c.m.visible = false; have[c.id] = true;
-        ammo[c.id] = WEAPONS[c.id].max; setWeapon(c.id);
-        banner(`${c.name}!`, `TROUVE A ${c.where} · TOUCHE ${c.id === "amp" ? 2 : 3}`, 2600, "rocket");
+        if (WEAPONS[c.id].max) ammo[c.id] = WEAPONS[c.id].max;
+        setWeapon(c.id);
+        banner(`${c.name}!`, `TROUVE A ${c.where} · TOUCHE ${ORDER.indexOf(c.id) + 1}`, 2600, "rocket");
         setTimeout(() => sfx.fanfare(), 150); hud();
+        if (!awarded && MELEE.every(w => have[w])) { awarded = true; setTimeout(award, 2800); }
       }
     }
   }
@@ -948,24 +1034,25 @@ export function startShooter(V3, app) {
   const onUp = e => { if (e.button === 0) firing = false; };
   const onLock = () => {
     const was = locked; locked = document.pointerLockElement === canvas;
-    if (was && !locked && mode === "play") pause();
+    if (was && !locked && mode === "play" && !menuOpening) pause();
   };
   const onWheel = e => {
     if (mode !== "play") return;
-    const order = ["pistol", "amp", "jet"].filter(w => have[w]), i = order.indexOf(weapon);
+    const order = ORDER.filter(w => have[w]), i = order.indexOf(weapon);
     setWeapon(order[(i + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length]);
   };
   const KEYS = new Set();
   const onKey = e => {
     const down = e.type === "keydown";
-    if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); } e.preventDefault(); return; }
+    if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); else if (mode === "menu") closeMenu(); } e.preventDefault(); return; }
     if (e.code === "KeyP" && down) { perfOn = !perfOn; perf.hidden = !perfOn; return; }
     if (e.code === "Space" || e.code === "Enter") {
       if (down && !e.repeat) { if (mode === "play") { firing = true; shoot(0); } else if ((mode === "intro" && ready) || mode === "over") newGame(); else if (mode === "pause") resume(); }
       if (!down && mode === "play") firing = false;
       e.preventDefault(); return;
     }
-    if (down && /^Digit[123]$/.test(e.code)) { setWeapon(["pistol", "amp", "jet"][+e.code.slice(5) - 1]); return; }
+    if (down && /^Digit[1-7]$/.test(e.code)) { if (mode === "menu") { pickWeapon(ORDER[+e.code.slice(5) - 1]); } else setWeapon(ORDER[+e.code.slice(5) - 1]); return; }
+    if (down && (e.code === "Tab" || e.code === "KeyQ")) { e.preventDefault(); if (mode === "play") openMenu(); else if (mode === "menu") closeMenu(); return; }
     KEYS.run = e.shiftKey;
     if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
   };
@@ -980,8 +1067,8 @@ export function startShooter(V3, app) {
   function intro() {
     mode = "intro";
     card(`<h3 class="sjump">GENEVE LIBRE!</h3><canvas class="sface" width="376" height="134"></canvas>
-      <p class="shelp">SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1 2 3: ARMES<br>
-      BIERES AUX TERRASSES = SANTE · DEUX ARMES CACHEES EN VILLE...</p>
+      <p class="shelp">SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-7 OU TAB: ARMES<br>
+      BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE...</p>
       ${coarse ? `<p class="shelp">CLAVIER + SOURIS NECESSAIRES (VERSION ORDI)</p>` : ""}
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
@@ -1002,28 +1089,57 @@ export function startShooter(V3, app) {
     const go = c.querySelector('[data-a="play"]'); if (go) go.disabled = !ready;
     if (ready) c.querySelector(".sload").innerHTML = `<p class="sinvite">▶ PRESS SPACE</p>`;
   }
+  // weapon menu (Tab or Q): pauses the game, pick with a click or a number
+  let menuOpening = false;
+  function openMenu() {
+    mode = "menu"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
+    menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300);
+    const c = q(".scard");
+    c.innerHTML = `<h3>ARMES</h3><div class="smenu">${ORDER.map((w, k) => `<button class="sbtn ${w === weapon ? "on" : ""}" data-a="w:${w}" type="button" ${have[w] ? "" : "disabled"}>
+      <span>${k + 1}</span>${have[w] ? WEAPONS[w].name : "???"}</button>`).join("")}</div>
+      <p class="shelp">${MELEE.filter(w => have[w]).length}/4 ARMES DE MELEE CACHEES EN VILLE</p>
+      <div class="sbtns"><button class="sbtn" data-a="close" type="button">RETOUR (TAB)</button></div>`;
+    c.hidden = false;
+  }
+  function pickWeapon(w) { if (!have[w]) return; setWeapon(w); closeMenu(); }
+  function closeMenu() { if (mode !== "menu") return; q(".scard").hidden = true; mode = "play"; last = 0; canvas.requestPointerLock?.(); }
+  // all four melee weapons found: a flashing 8-bit trophy
+  let awardT = 0;
+  function award() {
+    score += 50; hud(); sfx.fanfare(); setTimeout(() => sfx.fanfare(), 700); flash(PAL.amber, 0.4);
+    const t = q(".sbanner");
+    t.className = "sbanner award"; t.innerHTML = `<canvas class="strophy" width="96" height="96"></canvas><b>MARCELLUS WALLACE AWARD!</b><span>+5000 · LES QUATRE ARMES TROUVEES</span>`;
+    const g = t.querySelector("canvas").getContext("2d"), T = [
+      "..XXXXXXXXXXXX..", "XXXXXXXXXXXXXXXX", "X.XXXXXXXXXXXX.X", "X.XXXXXXXXXXXX.X", "X..XXXXXXXXXX..X", ".X.XXXXXXXXXX.X.",
+      "..XXXXXXXXXXXX..", "....XXXXXXXX....", "......XXXX......", ".......XX.......", ".......XX.......", "......XXXX......",
+      ".....XXXXXX.....", "....XXXXXXXX....", "....XXXXXXXX....", "................"];
+    g.fillStyle = "#edb957"; T.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "X") g.fillRect(c * 6, r * 6, 6, 6); }));
+    g.fillStyle = "#031f29"; g.fillRect(42, 18, 12, 12);
+    t.hidden = false; void t.offsetWidth; t.classList.add("go");
+    clearTimeout(toastT); clearTimeout(awardT); awardT = setTimeout(() => { t.hidden = true; }, 7000);
+  }
   function newGame() {
     audio(); ac?.resume?.(); document.activeElement?.blur?.();
     q(".scard").hidden = true; clearInterval(faceT);
     if (mode === "over") {              // back to the start, weapons hidden again
-      const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = 0.35; pitch = 0;
-      for (const c of cacheMeshes) { c.taken = false; c.m.visible = true; }
-      have.amp = have.jet = false; mugCool.clear();
+      const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = START_YAW; pitch = 0;
+      for (const c of cacheMeshes) if (!spotList.includes(c)) { c.taken = false; c.m.visible = true; }
+      hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
     }
     enemies.length = 0; P.length = 0; tracers.length = 0;
-    score = 0; kills = 0; wave = 0; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = 0;
+    score = 0; kills = 0; wave = 0; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = 0; swingT = 0;
     restT = 1.2; hud(); mode = "play"; last = 0;
     canvas.requestPointerLock?.();
   }
   function pause() {
     if (mode !== "play") return;
-    mode = "pause"; KEYS.clear(); firing = false; hoseOn(false);
+    mode = "pause"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · VAGUE ${Math.max(1, wave)}</p>`, [["RESUME", "resume", "on"], ["QUIT", "quit"]]);
   }
   function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; canvas.requestPointerLock?.(); }
   function over() {
-    mode = "over"; KEYS.clear(); firing = false; hoseOn(false); flash(0xff2a1a, 0.5);
+    mode = "over"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); flash(0xff2a1a, 0.5);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     const rec = score > best(); if (rec) localStorage.setItem(BEST_KEY, String(score));
     card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p><p>VAGUE ${wave} · ${kills} NAZIS A TERRE</p>
@@ -1095,6 +1211,8 @@ export function startShooter(V3, app) {
       coolT -= live;
       if (have.amp) ammo.amp = Math.min(WEAPONS.amp.max, ammo.amp + live / WEAPONS.amp.regen);
       if (have.jet && !(weapon === "jet" && firing)) ammo.jet = Math.min(WEAPONS.jet.max, ammo.jet + WEAPONS.jet.refill * live);
+      if (have.saw && !(weapon === "saw" && firing)) ammo.saw = Math.min(WEAPONS.saw.max, ammo.saw + WEAPONS.saw.refill * live);
+      swingStep(live);
       if (Math.floor(now / 250) !== Math.floor((now - raw * 1000) / 250) && weapon !== "pistol") hud();
     }
     pl.y += (surfaceAt(pl.x, pl.z) + EYE - pl.y) * Math.min(1, dt * 12);
@@ -1138,7 +1256,11 @@ export function startShooter(V3, app) {
     recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
     vmOff.set(0.2 + Math.cos(pl.bob * 0.5) * 0.012 * pl.moving, -0.19 + bobY * 0.3 - Math.abs(recoil) * 0.02 - (recoil < 0 ? 0.25 * -recoil : 0), -0.36 + recoil * 0.05);
     vm.position.copy(vmOff).applyQuaternion(camera.quaternion).add(camera.position);
-    vm.quaternion.copy(camera.quaternion); vm.rotateY(0.12); vm.rotateX(0.06 + (recoil > 0 ? recoil * 0.12 : 0));
+    vm.quaternion.copy(camera.quaternion); vm.rotateY(0.12);
+    if (MELEE.includes(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
+      const W = WEAPONS[weapon], k = swingT > 0 ? 1 - swingT / W.swing : 0, a = Math.sin(Math.PI * k);
+      vm.rotateZ(-0.25 + a * 0.9); vm.rotateX(-0.3 - a * 1.6);
+    } else vm.rotateX(0.06 + (recoil > 0 ? recoil * 0.12 : 0));
     flashT -= dt; flashMesh.visible = flashT > 0;
     if (flashMesh.visible) muzzlePos(flashMesh.position);
     if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
@@ -1157,7 +1279,7 @@ export function startShooter(V3, app) {
     removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);
     document.removeEventListener("pointerlockchange", onLock);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("blur", onBlur);
-    clearTimeout(toastT); clearInterval(faceT); hoseOn(false);
+    clearTimeout(toastT); clearInterval(faceT); hoseOn(false); sawOn(false); clearTimeout(awardT);
     V3.setGame(null); X.flash(null, 0); X.lowTrees(false); X.clip(saved.near, saved.far);
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
     scene.remove(signGroup);
