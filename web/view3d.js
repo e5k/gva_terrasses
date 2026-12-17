@@ -630,6 +630,7 @@ export async function create(container, opts) {
   let raf = 0, active = false, last = 0;
   const S_DOT = 0.022, S_SEL = 0.05, S_TAG = [0.085, 0.03];
   const anchor = new THREE.Vector3();
+  const shC = new THREE.Vector3(), shX = new THREE.Vector3(), shY = new THREE.Vector3();
   function frame(now) {
     raf = requestAnimationFrame(frame);
     keyNav(now);
@@ -648,12 +649,23 @@ export async function create(container, opts) {
     pumpLOD();
     const t = controls.target, d = sun.userData.dir || new THREE.Vector3(0, 1, 0), dist = camera.position.distanceTo(t);
     const ld = sun.userData.light || d;
-    const ext = Math.max(250, Math.min(1600, dist * 0.9));
-    if (Math.abs(ext - sun.shadow.camera.right) > 20) {
-      Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext });
+    // shadow box: centred between the target and the ground under the camera (low views show a lot of
+    // foreground), sized for the whole visible town, in fixed size steps, and snapped to whole shadow-map texels
+    // in light space so shadows don't swim or jump while dragging
+    shC.set(camera.position.x - t.x, 0, camera.position.z - t.z);
+    const hd = shC.length();
+    const want = Math.max(250, Math.min(3200, Math.max(dist * 0.9, hd * 0.9)));
+    const ext = 250 * 1.25 ** Math.ceil(Math.log(want / 250) / Math.log(1.25));
+    if (ext !== sun.shadow.camera.right) {
+      Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, far: 9000 });
       sun.shadow.camera.updateProjectionMatrix();
     }
-    sun.target.position.copy(t); sun.position.copy(t).addScaledVector(ld, 3000);
+    shC.multiplyScalar(0.4).add(t);
+    shX.crossVectors(THREE.Object3D.DEFAULT_UP, ld); if (shX.lengthSq() < 1e-6) shX.set(1, 0, 0); shX.normalize();
+    shY.crossVectors(ld, shX);
+    const tex = 2 * ext / sun.shadow.mapSize.x, u = Math.round(shC.dot(shX) / tex) * tex, v = Math.round(shC.dot(shY) / tex) * tex;
+    shC.copy(ld).multiplyScalar(shC.dot(ld)).addScaledVector(shX, u).addScaledVector(shY, v);
+    sun.target.position.copy(shC); sun.position.copy(shC).addScaledVector(ld, 4500);
     // sun, moon and stars all sit on one sphere round the camera, lowered so that 0° elevation lands on the
     // visible horizon line of the ground plane (which dips below eye level as the camera climbs)
     const dip = Math.asin(Math.max(0, Math.min(0.5, (camera.position.y - GL) / SKY_D)));
