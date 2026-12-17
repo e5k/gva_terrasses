@@ -297,7 +297,12 @@ function routeLegs(i) {
   const r = RES[i];
   if (!r?.best) return [];
   const t = D.terr[i], m = r.best.m, end = [t.c[1], t.c[0]];
-  if (m === "bike") return [{ type: "bike", pts: [...E.pathCoords(D.g, TT.B.pred, t.bnode), end] }];
+  if (m === "bike") {
+    const park = TT.bikePark[i];
+    if (park < 0) return [{ type: "bike", pts: [...E.pathCoords(D.g, TT.B.pred, t.bnode), end] }];
+    return [{ type: "bike", pts: E.pathCoords(D.g, TT.B.pred, park) },          // ride, then walk the pedestrian part
+      { type: "walk", pts: [...E.pathCoords(D.g, TT.BW.pred, t.node), end] }];
+  }
   if (m === "pt" && TT.ptStop[i] >= 0) {
     const st = D.transit.stops, out = [];
     for (const l of E.transitLegs(D.transit, TT.R, TT.ptStop[i])) {

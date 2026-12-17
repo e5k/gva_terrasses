@@ -191,6 +191,7 @@ export function nearestNode(g, lon, lat, net) {
 }
 
 /** Dijkstra with binary heap. Returns {dist (s), pred}. */
+/** src: a node id, or a Float64Array of start costs per node (multi-source; Infinity = not a source). */
 export function dijkstra(net, n, src, maxCost = 3600) {
   const dist = new Float64Array(n).fill(Infinity), pred = new Int32Array(n).fill(-1);
   const hn = new Int32Array(net.to.length + n + 1), hc = new Float64Array(net.to.length + n + 1);
@@ -212,7 +213,8 @@ export function dijkstra(net, n, src, maxCost = 3600) {
     hn[i] = ln; hc[i] = lc;
     return [v, c];
   };
-  dist[src] = 0; push(src, 0);
+  if (typeof src === "number") { dist[src] = 0; push(src, 0); }
+  else for (let v = 0; v < n; v++) if (src[v] <= maxCost) { dist[v] = src[v]; push(v, src[v]); }
   while (size) {
     const [u, c] = pop();
     if (c > dist[u]) continue;
@@ -308,9 +310,15 @@ export function travelTimes(ctx, origin, depMinute) {
   const ob = nearestNode(g, origin.lon, origin.lat, g.bike);
   const W = dijkstra(g.walk, g.n, on.node, 5400);
   const B = dijkstra(g.bike, g.n, ob.node, 5400);
+  // ride-then-walk: lock the bike at any node the ride reaches, then walk on the footpath network. Needed where the
+  // last stretch is pedestrian-only and the bike graph is cut off from it (e.g. the Bains des Pâquis jetty).
+  const seed = new Float64Array(g.n).fill(Infinity);
+  for (let v = 0; v < g.n; v++) if (isFinite(B.dist[v]) && g.walk.has[v]) seed[v] = B.dist[v];
+  const BW = dijkstra(g.walk, g.n, seed, 5400);
   const snapO = on.dist / WALK_FLAT, snapB = ob.dist / WALK_FLAT;
   const n = terraces.length;
   const walk = new Float64Array(n), bike = new Float64Array(n), pt = new Float64Array(n);
+  const bikePark = new Int32Array(n).fill(-1);   // node where the bike is left (-1 = ride to the terrace's bike node)
   const ptStop = new Int32Array(n).fill(-1);
   let R = null;
   if (transit && day) {
@@ -325,7 +333,12 @@ export function travelTimes(ctx, origin, depMinute) {
     const T = terraces[i], snapT = T.snap / WALK_FLAT;
     walk[i] = W.dist[T.node] + snapO + snapT;
     // ride to the nearest bikeable node, walk the rest (pedestrian zones)
-    bike[i] = B.dist[T.bnode] + snapB + T.bsnap / WALK_FLAT + BIKE_OVERHEAD;
+    const ride = B.dist[T.bnode] + T.bsnap / WALK_FLAT, rideWalk = BW.dist[T.node] + snapT;
+    if (rideWalk < ride) {
+      let v = T.node; while (BW.pred[v] >= 0) v = BW.pred[v];
+      bikePark[i] = v;
+    }
+    bike[i] = Math.min(ride, rideWalk) + snapB + BIKE_OVERHEAD;
     let best = walk[i], bs = -1;
     if (R) {
       for (let k = 0; k < T.eg.length; k += 2) {
@@ -335,5 +348,5 @@ export function travelTimes(ctx, origin, depMinute) {
     }
     pt[i] = best; ptStop[i] = bs;
   }
-  return { walk, bike, pt, ptStop, W, B, R, on, ob };
+  return { walk, bike, pt, ptStop, bikePark, W, B, BW, R, on, ob };
 }
