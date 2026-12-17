@@ -737,6 +737,7 @@ export async function create(container, opts) {
     gameCtx: () => ({
       THREE, scene, camera, controls, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
       dirty() { layersDirty = true; },
+      info: () => renderer.info.render, pixelRatio: () => renderer.getPixelRatio(),
       // build every terrain tile for the current view and compile all shaders now, in one go, so the first
       // seconds of play don't stutter while tiles and materials are made on demand
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },

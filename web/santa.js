@@ -153,7 +153,8 @@ export function startSanta(V3, app) {
     </div>
     <div class="sbtnbar"><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
     <div class="scross"></div>
-    <div class="sarrow" hidden>➤</div>
+    <div class="sarrow" hidden></div>
+    <div class="sperf" hidden></div>
     <div class="sbanner" hidden></div>
     <div class="spops"></div>
     <div class="scard hud"></div>`;
@@ -292,6 +293,7 @@ export function startSanta(V3, app) {
   const KEYS = new Set();
   const onKey = e => {
     if (e.code === "Escape") { if (e.type === "keydown") { if (mode === "play") pause(); else if (mode === "pause") resume(); } e.preventDefault(); return; }
+    if (e.code === "KeyP" && e.type === "keydown") { perfOn = !perfOn; perf.hidden = !perfOn; return; }
     if (e.code === "Space" || e.code === "Enter") {
       if (e.type === "keydown" && !e.repeat) { if (mode === "play") fire(); else if ((mode === "intro" && ready) || mode === "over") newRound(); else if (mode === "pause") resume(); }
       e.preventDefault(); return;
@@ -313,12 +315,13 @@ export function startSanta(V3, app) {
     loadUI();
   }
   // loading: fly to the roof, build tiles + shaders, then wait for a run of smooth frames before START unlocks
-  const LOAD_BLOCKS = 16, SMOOTH_N = 45;
+  const LOAD_BLOCKS = 16, SMOOTH_N = 40, LOAD_MAX = 6000;
   let ready = false, warmed = 0, smooth = 0, shown = 0;
   function progress() {
     if (ready) return 1;
     if (!warmed) return 0.45 * (flyIn ? Math.min(1, (performance.now() - flyIn.t0) / 2200) : 1);
-    return 0.5 + 0.5 * smooth / SMOOTH_N;
+    // smooth frames fill the bar, and so does time, so it keeps moving on a slower machine
+    return 0.5 + 0.5 * Math.max(smooth / SMOOTH_N, (performance.now() - warmed) / LOAD_MAX);
   }
   function loadUI() {
     const c = q(".scard"), bl = c.querySelectorAll(".sblocks i"); if (!bl.length) return;
@@ -371,12 +374,27 @@ export function startSanta(V3, app) {
   camera.fov = 60; camera.updateProjectionMatrix();
   intro();
   const arrow = q(".sarrow");
+  let stageBox = { width: stage.clientWidth, height: stage.clientHeight };
+  const boxRO = new ResizeObserver(() => { stageBox = { width: stage.clientWidth, height: stage.clientHeight }; }); boxRO.observe(stage);
+  // frame-time readout: ?debug, or press P during the game
+  const perf = q(".sperf"); let perfOn = /[?&]debug\b/.test(location.search), pf = { n: 0, sum: 0, max: 0, t: 0 };
+  perf.hidden = !perfOn;
+  function perfTick(now, raw) {
+    if (!perfOn || !raw) return;
+    pf.n++; pf.sum += raw; pf.max = Math.max(pf.max, raw);
+    if (now - pf.t > 1000) {
+      const i = X.info();
+      perf.textContent = `FPS ${Math.round(pf.n / (pf.sum || 1))} · AVG ${(pf.sum / pf.n * 1000).toFixed(0)}MS · MAX ${(pf.max * 1000).toFixed(0)}MS · CALLS ${i.calls} · TRIS ${(i.triangles / 1e6).toFixed(2)}M · ${innerWidth}x${innerHeight}@${X.pixelRatio()}`;
+      pf = { n: 0, sum: 0, max: 0, t: now };
+    }
+  }
   function tick(now) {
     const raw = last ? (now - last) / 1000 : 0;
     const dt = Math.max(0, Math.min(0.05, raw)); last = now;
+    perfTick(now, raw);
     if (!ready && mode === "intro") {
-      if (warmed && now - warmed > 150) smooth = raw > 0 && raw < 0.026 ? smooth + 1 : Math.max(0, smooth - 3);
-      if (smooth >= SMOOTH_N || (warmed && now - warmed > 9000)) { ready = true; if (ac) { tone(1047, 0.12, 0.12, "square"); tone(1568, 0.2, 0.12, "square", 0.1); } }
+      if (warmed && now - warmed > 150) smooth = raw > 0 && raw < 0.034 ? smooth + 1 : Math.max(0, smooth - 1);
+      if (smooth >= SMOOTH_N || (warmed && now - warmed > LOAD_MAX)) { ready = true; if (ac) { tone(1047, 0.12, 0.12, "square"); tone(1568, 0.2, 0.12, "square", 0.1); } }
       loadUI();
     }
     if (flyIn) {
@@ -396,7 +414,9 @@ export function startSanta(V3, app) {
     }
     // shadows, LOD and sky follow a point on the ground ahead of us
     camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
-    controls.target.set(tx + fwd.x * 350, gTower, tz + fwd.z * 350);
+    // the orbit target stays on the tower: terrain detail (LOD) and the shadow area then stay put while you
+    // aim around, instead of rebuilding tiles every time the view turns
+    controls.target.set(tx, gTower, tz);
 
     if (mode === "play") {
       left -= dt; if (left <= 0) { left = 0; hud(); over(); }
@@ -447,7 +467,7 @@ export function startSanta(V3, app) {
       arrow.hidden = !off;
       if (off) {
         let x = v.x, y = v.y; if (behind) { x = -x; y = -y; }
-        const ang = Math.atan2(-y, x), r = el.getBoundingClientRect(), m = 34;
+        const ang = Math.atan2(-y, x), r = stageBox, m = 46;
         const s = Math.min((r.width / 2 - m) / Math.abs(Math.cos(ang) || 1e-6), (r.height / 2 - m) / Math.abs(Math.sin(ang) || 1e-6));
         arrow.style.transform = `translate(${r.width / 2 + Math.cos(ang) * s}px, ${r.height / 2 + Math.sin(ang) * s}px) translate(-50%, -50%) rotate(${ang}rad)`;
       }
@@ -474,7 +494,7 @@ export function startSanta(V3, app) {
     for (const m of [...Object.values(M), ballMat, rocketMat, pts.material]) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);
-    stopFace?.();
+    stopFace?.(); boxRO.disconnect();
     el.remove(); document.body.classList.remove("santa-on");
     ac?.close?.();
     app.onExit?.();
