@@ -450,6 +450,30 @@ function showMe(lat, lon) {
   if (V3) V3.setMe(lon, lat);
 }
 
+// ------------------------------------------------------------------ keyboard on the 2D map
+// WASD pans the Leaflet map while it is shown (arrows already pan it once it has focus). Shift = faster.
+// The 3D view has its own handler in view3d.js.
+{
+  const held = new Set(), DIR = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
+  let raf = 0, t0 = 0, fast = false;
+  const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  function step(now) {
+    if (!held.size || VIEW !== "2d") { raf = 0; t0 = 0; return; }
+    const dt = t0 ? Math.min(0.1, (now - t0) / 1000) : 0; t0 = now;
+    let dx = 0, dy = 0; for (const c of held) { dx += DIR[c][0]; dy += DIR[c][1]; }
+    const v = 600 * (fast ? 2.5 : 1) * dt, n = Math.hypot(dx, dy) || 1;   // px/s
+    if (dx || dy) map.panBy([dx / n * v, dy / n * v], { animate: false });
+    raf = requestAnimationFrame(step);
+  }
+  addEventListener("keydown", e => {
+    if (!DIR[e.code] || VIEW !== "2d" || !map || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    held.add(e.code); fast = e.shiftKey; e.preventDefault();
+    if (!raf) raf = requestAnimationFrame(step);
+  });
+  addEventListener("keyup", e => { held.delete(e.code); fast = e.shiftKey; });
+  addEventListener("blur", () => held.clear());
+}
+
 // ------------------------------------------------------------------ 3D view
 let FULL3D = ["lidar", "full"].includes(new URLSearchParams(location.search).get("style"));
 async function setView(v) {
@@ -596,7 +620,7 @@ function bind3d() {
     const rot = $("drag3d").dataset.mode !== "rotate";
     $("drag3d").dataset.mode = rot ? "rotate" : "pan";
     $("drag3d").textContent = rot ? "⟲ Pivoter" : "✥ Déplacer";
-    $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer)" : "Glisser = déplacer (clic droit = pivoter)";
+    $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer) · Clavier : WASD déplacer, ← → pivoter" : "Glisser = déplacer (clic droit = pivoter) · Clavier : WASD déplacer, ← → pivoter";
     V3?.setDrag(rot ? "rotate" : "pan");
   });
   modelLabel();

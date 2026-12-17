@@ -101,7 +101,42 @@ export async function create(container, opts) {
   controls.minDistance = 30; controls.maxDistance = 4000;
   controls.screenSpacePanning = false;     // pan slides along the ground
   controls.zoomToCursor = true;
-  controls.listenToKeyEvents(window);      // arrow keys pan
+  // keyboard: WASD (or ↑/↓) moves over the ground relative to the view heading, ←/→ orbit around the target.
+  // e.code = physical key, so it is the same WASD block on QWERTZ/AZERTY. Shift = faster.
+  const keys = new Set();
+  const KEYMAP = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", KeyD: "r", ArrowLeft: "rl", ArrowRight: "rr" };
+  const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  function onKeyDown(e) {
+    const k = KEYMAP[e.code];
+    if (!k || !active || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    keys.add(k); keys.fast = e.shiftKey; e.preventDefault();
+  }
+  function onKeyUp(e) { const k = KEYMAP[e.code]; if (k) keys.delete(k); keys.fast = e.shiftKey; }
+  function clearKeys() { keys.clear(); }
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", clearKeys);
+  let keyT = 0;
+  const kFwd = new THREE.Vector3(), kSide = new THREE.Vector3(), kMove = new THREE.Vector3();
+  function keyNav(now) {
+    const dt = keyT ? Math.min(0.1, (now - keyT) / 1000) : 0; keyT = now;
+    if (!keys.size || !dt) return;
+    fly = null;
+    const boost = keys.fast ? 2.5 : 1;
+    const rot = ((keys.has("rr") ? 1 : 0) - (keys.has("rl") ? 1 : 0)) * 1.4 * boost * dt;   // rad/s
+    if (rot) {   // swing the camera around the target's vertical axis
+      const off = camera.position.clone().sub(controls.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -rot);
+      camera.position.copy(controls.target).add(off);
+    }
+    const f = (keys.has("f") ? 1 : 0) - (keys.has("b") ? 1 : 0), r = (keys.has("r") ? 1 : 0) - (keys.has("l") ? 1 : 0);
+    if (f || r) {   // speed scales with distance, so it feels the same zoomed in or out
+      camera.getWorldDirection(kFwd); kFwd.y = 0; kFwd.normalize();
+      kSide.crossVectors(kFwd, THREE.Object3D.DEFAULT_UP).normalize();
+      const v = camera.position.distanceTo(controls.target) * 0.9 * boost * dt;
+      kMove.copy(kFwd).multiplyScalar(f).addScaledVector(kSide, r).normalize().multiplyScalar(v);
+      controls.target.add(kMove); camera.position.add(kMove);
+    }
+  }
   function setDrag(mode) {                 // "pan": left-drag moves the map, right-drag orbits; "rotate": the reverse
     const pan = mode !== "rotate";
     controls.mouseButtons = { LEFT: pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: pan ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
@@ -553,6 +588,7 @@ export async function create(container, opts) {
   const anchor = new THREE.Vector3();
   function frame(now) {
     raf = requestAnimationFrame(frame);
+    keyNav(now);
     if (fly) {
       const k = Math.min(1, (now - fly.t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       controls.target.lerpVectors(fly.a[0], fly.b[0], e); camera.position.lerpVectors(fly.a[1], fly.b[1], e);
@@ -615,7 +651,7 @@ export async function create(container, opts) {
   return {
     meta,
     start() { if (active) return; active = true; resize(); raf = requestAnimationFrame(frame); },
-    stop() { active = false; cancelAnimationFrame(raf); },
+    stop() { active = false; cancelAnimationFrame(raf); keys.clear(); keyT = 0; },
     setDay(date, pct, closed) { st.date = date; st.pct = pct; st.closed = closed; for (const x of T) x.state = ""; applySun(); },
     setTime(minute) { st.minute = minute; applySun(); },
     setFilter(ok, thr) { st.ok = ok; st.thr = thr; for (const x of T) x.state = ""; colourTerraces(); },
@@ -628,6 +664,7 @@ export async function create(container, opts) {
     setCam(c) { controls.target.set(c.t[0], c.t[1] - BASE, c.t[2]); camera.position.set(c.p[0], c.p[1] - BASE, c.p[2]); fly = null; controls.update(); },
     dispose() {
       active = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+      window.removeEventListener("keydown", onKeyDown); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", clearKeys);
       scene.traverse(o => { o.geometry?.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { x.map?.dispose(); x.dispose(); }); });
       rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     },
