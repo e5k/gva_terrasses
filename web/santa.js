@@ -2,6 +2,8 @@
 // the sky over Geneva. Every three hits earn a homing firework rocket.
 // Plugs into view3d.js through setGame()/gameCtx(); loaded only when the game is opened.
 
+import { santaFace } from "./santaface.js";
+
 const TOWER = [2499522, 1116643];       // LV95: tallest Quai Vernets tower (≈ 86 m), centre of its roof
 const EYE = 10;                          // eye above the roof: a lookout on the mast, so the flat roof doesn't hide the city (m)
 const ROUND = 60;                        // seconds per round
@@ -129,9 +131,10 @@ export function startSanta(V3, app) {
     throw() { noise(0.18, 2500, 600, 1.2, 0.5); },
     splat() { noise(0.16, 900, 200, 0.8, 0.6, "lowpass"); },
     bell(vol, pan) { const b = rnd(0.95, 1.06); for (const [f, g] of [[2093, 1], [3136, 0.5], [5274, 0.3]]) tone(f * b, 0.22, 0.12 * vol * g, "sine", 0, pan); },
-    hit() { for (let k = 0; k < 3; k++) { tone(150, 0.2, 0.35, "sawtooth", k * 0.24, 0, 120); tone(300, 0.2, 0.12, "triangle", k * 0.24, 0, 240); } },
+    hit() { tone(988, 0.08, 0.14, "square"); tone(1319, 0.25, 0.14, "square", 0.07); },   // 8-bit coin
     rocket() { noise(0.9, 400, 3000, 0.7, 0.4); },
     boom() { noise(1.2, 1200, 60, 0.6, 0.9, "lowpass"); for (let k = 0; k < 14; k++) setTimeout(() => noise(0.05, 4000, 2000, 2, 0.25), 300 + Math.random() * 900); },
+    over() { [659, 523, 392, 262].forEach((f, k) => tone(f, 0.22, 0.16, "square", k * 0.2)); },
     fanfare() {   // chiptune "power-up": rising square arpeggio, then a held chord
       [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, k) => tone(f, 0.11, 0.18, "square", k * 0.075));
       for (const f of [1047, 1319, 1568]) tone(f, 0.55, 0.1, "square", 0.55);
@@ -144,11 +147,11 @@ export function startSanta(V3, app) {
   el.innerHTML = `
     <div class="sbar">
       <div class="scol"><span class="slab">SCORE</span><b class="sscore">000000</b>
-        <span class="sstreak" title="3 touches = une fusée"><i></i><i></i><i></i><em class="srocket" hidden>FUSÉE !</em></span></div>
-      <div class="scol"><span class="slab">RECORD</span><b class="shi">000000</b></div>
-      <div class="scol"><span class="slab">TEMPS</span><b class="stime">60</b></div>
+        <span class="sstreak" title="3 hits = 1 rocket"><i></i><i></i><i></i><em class="srocket" hidden>ROCKET!</em></span></div>
+      <div class="scol"><span class="slab">HI-SCORE</span><b class="shi">000000</b></div>
+      <div class="scol"><span class="slab">TIME</span><b class="stime">60</b></div>
     </div>
-    <div class="sbtnbar"><button class="chip smute" type="button"></button><button class="chip squit" type="button">✕ Quitter</button></div>
+    <div class="sbtnbar"><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
     <div class="scross"></div>
     <div class="sarrow" hidden>➤</div>
     <div class="sbanner" hidden></div>
@@ -158,19 +161,22 @@ export function startSanta(V3, app) {
   document.body.classList.add("santa-on");
   const q = s => el.querySelector(s);
   const best = () => +(localStorage.getItem(BEST_KEY) || 0);
-  function muteLabel() { q(".smute").textContent = muted ? "🔇 Son" : "🔊 Son"; }
+  function muteLabel() { q(".smute").textContent = muted ? "SOUND OFF" : "SOUND ON"; }
   muteLabel();
   q(".smute").addEventListener("click", e => {
     e.stopPropagation(); muted = !muted; localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); muteLabel();
     if (master) master.gain.value = muted ? 0 : 0.5;
   });
   q(".squit").addEventListener("click", e => { e.stopPropagation(); stop(); });
-  const howTo = coarse ? "Glissez pour viser, touchez pour lancer." : "Flèches pour viser (Maj = précis), Espace pour lancer. La souris marche aussi : glisser pour viser, clic pour lancer. Échap = pause.";
-  function card(html, buttons) {
+    function card(html, buttons) {
     const c = q(".scard");
-    c.innerHTML = `${html}<div class="sbtns">${buttons.map(([t, a, cls]) => `<button class="${cls || "chip"}" data-a="${a}" type="button">${t}</button>`).join("")}</div>`;
+    c.innerHTML = `${html}<div class="sbtns">${buttons.map(([t, a, cls]) => `<button class="sbtn ${cls || ""}" data-a="${a}" type="button">${t}</button>`).join("")}</div>`;
     c.hidden = false;
+    stopFace?.(); stopFace = null;
+    const fc = c.querySelector(".sface");
+    if (fc) stopFace = santaFace(fc, () => { if (ac && ac.state === "running") { noise(0.5, 900, 80, 0.6, 0.6, "lowpass"); tone(220, 0.3, 0.12, "square", 0, 0, 55); } });
   }
+  let stopFace = null;
   q(".scard").addEventListener("click", e => {
     const b = e.target.closest("[data-a]"); if (!b) return;
     e.stopPropagation();
@@ -186,7 +192,7 @@ export function startSanta(V3, app) {
     t.hidden = false; void t.offsetWidth; t.classList.add("go");
     clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
   }
-  const WORDS = ["PAF !", "SPLASH !", "TOUCHÉ !", "POUF !", "SCHPLOUF !", "BIM !"];
+  const WORDS = ["PAF!", "SPLASH!", "TOUCHÉ!", "POUF!", "SCHPLOUF!", "BIM!", "NICE!"];
   function pop(text, cls = "") {
     const d = document.createElement("div"); d.className = `spop ${cls}`; d.textContent = text;
     d.style.setProperty("--dx", `${rnd(-60, 60)}px`);
@@ -247,13 +253,13 @@ export function startSanta(V3, app) {
   function removeBall(k) { const b = balls[k]; scene.remove(b.m); balls.splice(k, 1); }
   function scoreHit(where, rocket) {
     score += rocket ? 3 : 1; wobble = 1;
-    if (rocket) { firework(where); banner("BOOM !", "+300 · JOYEUX NOËL", 1800, "boom"); }
+    if (rocket) { firework(where); banner("BOOM!", "+300 · JOYEUX NOËL", 1800, "boom"); }
     else {
       puff(where, 70, 0xf9f9f9, 26); streak++;
       pop(`+100 ${WORDS[(Math.random() * WORDS.length) | 0]}`);
       if (streak >= 3) {
         streak = 0; rocketReady = true;
-        banner("FUSÉE PRÊTE !", coarse ? "TOUCHEZ POUR LA LANCER" : "ESPACE POUR LA LANCER", 2400, "rocket");
+        banner("ROCKET READY!", coarse ? "TAP TO FIRE" : "PRESS SPACE", 2400, "rocket");
         setTimeout(() => sfx.fanfare(), 250);
       }
     }
@@ -301,14 +307,12 @@ export function startSanta(V3, app) {
   // ---------------------------------------------------------------- flow
   function intro() {
     mode = "intro";
-    card(`<span class="skick">MODE PÈRE NOËL</span><h3>Touchez le traîneau !</h3>
-      <p>Vous êtes sur le toit de la tour des Vernets. Le Père Noël passe au-dessus de Genève : lancez-lui des boules de neige.
-      Elles retombent, visez un peu devant lui. Toutes les <b>3 touches</b>, vous gagnez une fusée de feu d'artifice.</p><p class="small">${howTo}</p>`,
-      [["Jouer", "play", "btn"], ["Quitter", "quit"]]);
+    card(`<h3 class="sjump">SHOOT SANTA!</h3><canvas class="sface" width="384" height="288"></canvas><p class="sinvite">▶ ${coarse ? "TAP START" : "PRESS SPACE"}</p>`,
+      [["START", "play", "on"], ["QUIT", "quit"]]);
   }
   function newRound() {
     audio(); ac?.resume?.(); document.activeElement?.blur?.();
-    q(".scard").hidden = true;
+    q(".scard").hidden = true; stopFace?.(); stopFace = null;
     score = 0; left = ROUND; streak = 0; rocketReady = false; nextPass = 0.8; pass = null; santa.visible = false;
     for (let k = balls.length - 1; k >= 0; k--) removeBall(k);
     hud(); mode = "play";
@@ -317,15 +321,16 @@ export function startSanta(V3, app) {
     if (mode !== "play") return;
     mode = "pause"; drag = null; KEYS.clear();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
-    card(`<span class="skick">PAUSE</span><h3>${score * 100} points</h3>`, [["Reprendre", "resume", "btn"], ["Quitter", "quit"]]);
+    card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p>`, [["RESUME", "resume", "on"], ["QUIT", "quit"]]);
   }
   function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; }
   function over() {
     mode = "over"; santa.visible = false; pass = null; drag = null; KEYS.clear();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     const rec = score > best(); if (rec) localStorage.setItem(BEST_KEY, String(score));
-    card(`<span class="skick">FIN DE LA PARTIE</span><h3>${score * 100} points</h3>
-      <p>${rec ? "🏆 Nouveau record !" : `Record : ${best() * 100}`}</p>`, [["Rejouer", "play", "btn"], ["Quitter", "quit"]]);
+    card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p>
+      ${rec ? `<p class="sinvite">NEW HI-SCORE!</p>` : ""}`, [["PLAY AGAIN", "play", "on"], ["QUIT", "quit"]]);
+    sfx[rec ? "fanfare" : "over"]();
   }
 
   // ---------------------------------------------------------------- per frame (called by view3d instead of the orbit controls)
@@ -432,6 +437,7 @@ export function startSanta(V3, app) {
     for (const m of [...Object.values(M), ballMat, rocketMat, pts.material]) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);
+    stopFace?.();
     el.remove(); document.body.classList.remove("santa-on");
     ac?.close?.();
     app.onExit?.();
