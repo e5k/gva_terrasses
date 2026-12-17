@@ -557,7 +557,7 @@ export function startShooter(V3, app) {
   el.innerHTML = `
     <div class="sbar">
       <div class="scol"><span class="slab">SCORE</span><b class="sscore">000000</b></div>
-      <div class="scol"><span class="slab">VAGUE</span><b class="swave">1</b></div>
+      <div class="scol"><span class="slab">NIVEAU</span><b class="swave">1</b></div>
       <div class="scol"><span class="slab">HI-SCORE</span><b class="shi">000000</b></div>
     </div>
     <canvas class="smap" width="150" height="150"></canvas>
@@ -665,7 +665,7 @@ export function startShooter(V3, app) {
   let mode = "intro";                  // intro | play | pause | over
   let yaw = 0, pitch = 0;              // yaw 0 = looking north (-z)
   const pl = { x: sx0, z: sz0, y: 0, hp: 100, bob: 0, shake: 0, moving: 0 };
-  let score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
+  let playT = 0, score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
   let weapon = "pistol", coolT = 0, recoil = 0, firing = false;
   const have = Object.fromEntries(ORDER.map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0 };
   let swingT = 0, swingHit = false, awarded = false;
@@ -707,7 +707,7 @@ export function startShooter(V3, app) {
     if (!spot) return false;
     const T = TYPES[type], hp = T.hp + (type === "chef" ? Math.floor(wave / 3) : 0);
     // about half start on patrol, strolling the streets until they see or hear you (or lose patience)
-    const patrol = Math.random() < 0.5 ? rnd(4, 14) : 0;
+    const patrol = Math.random() < 0.7 ? rnd(5, 25) : 0;
     enemies.push({ type, T, x: spot[0], z: spot[1], y: spot[2], yaw: rnd(-Math.PI, Math.PI), hp, hp0: hp, cool: rnd(0.8, 2.5), see: false, seeT: rnd(0, 0.3),
       ph: rnd(0, 6), hitT: 0, stun: 0, kx: 0, kz: 0, stuck: 0, side: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.15),
       patrol, head: rnd(-Math.PI, Math.PI), headT: rnd(2, 5), direct: false });
@@ -1127,22 +1127,23 @@ export function startShooter(V3, app) {
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
     }
     enemies.length = 0; P.length = 0; tracers.length = 0;
-    score = 0; kills = 0; wave = 0; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = 0; swingT = 0;
+    score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = 0; swingT = 0;
     restT = 1.2; hud(); mode = "play"; last = 0;
+    banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
     canvas.requestPointerLock?.();
   }
   function pause() {
     if (mode !== "play") return;
     mode = "pause"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
-    card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · VAGUE ${Math.max(1, wave)}</p>`, [["RESUME", "resume", "on"], ["QUIT", "quit"]]);
+    card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · NIVEAU ${Math.max(1, wave)}</p>`, [["RESUME", "resume", "on"], ["QUIT", "quit"]]);
   }
   function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; canvas.requestPointerLock?.(); }
   function over() {
     mode = "over"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); flash(0xff2a1a, 0.5);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     const rec = score > best(); if (rec) localStorage.setItem(BEST_KEY, String(score));
-    card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p><p>VAGUE ${wave} · ${kills} NAZIS A TERRE</p>
+    card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p><p>NIVEAU ${wave} · ${kills} NAZIS A TERRE</p>
       ${rec ? `<p class="sinvite">NEW HI-SCORE!</p>` : ""}`, [["PLAY AGAIN", "play", "on"], ["QUIT", "quit"]]);
     sfx[rec ? "fanfare" : "over"]();
   }
@@ -1234,8 +1235,12 @@ export function startShooter(V3, app) {
 
     if (mode === "play") {
       if ((flowT -= dt) <= 0) { flowT = 0.35; updateFlow(pl.x, pl.z); }
-      if (!enemies.length && !toSpawn) { if ((restT -= dt) <= 0) { nextWave(); restT = 3; } }
-      if (toSpawn && (spawnT -= dt) <= 0 && enemies.length < 24) { if (spawnOne()) toSpawn--; spawnT = Math.random() < 0.3 ? rnd(0.1, 0.4) : rnd(0.8, 2.6); }
+      // no waves: the streets round you keep a population of villains, growing with your kills and time played
+      playT += dt;
+      const lvl = 1 + Math.floor(kills / 8);
+      if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? "LE CHEF ROMPT LES RANGS!" : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
+      const want = Math.min(22, 5 + Math.floor(kills / 4) + Math.floor(playT / 45));
+      if (enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
     for (const e of [...enemies]) {
