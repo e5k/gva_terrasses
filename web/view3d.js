@@ -594,11 +594,11 @@ export async function create(container, opts) {
   const inkMat = new THREE.ShaderMaterial({
     uniforms: { tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new THREE.Vector2(1, 1) },
       near: { value: camera.near }, far: { value: camera.far }, inkCol: { value: new THREE.Color(C.abyss) },
-      px: { value: 1 }, wobble: { value: LITE ? 0 : 0.55 }, fade: { value: new THREE.Vector2(1500, 6000) } },
+      px: { value: 1 }, scan: { value: 0 }, wobble: { value: LITE ? 0 : 0.55 }, fade: { value: new THREE.Vector2(1500, 6000) } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
     fragmentShader: `
       #include <packing>
-      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px, wobble; uniform vec3 inkCol;
+      uniform sampler2D tCol, tDep; uniform vec2 res, fade; uniform float near, far, px, wobble, scan; uniform vec3 inkCol;
       varying vec2 vUv;
       float iz(vec2 uv) { return 1.0 / -perspectiveDepthToViewZ(texture2D(tDep, uv).x, near, far); }
       void main() {
@@ -613,7 +613,7 @@ export async function create(container, opts) {
         float ink = smoothstep(0.004, 0.012, e);
         float dist = 1.0 / c;
         ink *= 1.0 - 0.85 * smoothstep(fade.x, fade.y, dist);
-        gl_FragColor = vec4(mix(col.rgb, inkCol, ink * 0.92), 1.0);
+        gl_FragColor = vec4(mix(col.rgb, inkCol, ink * 0.92) * (1.0 - scan * step(mod(gl_FragCoord.y, 4.0), 1.99)), 1.0);   // game: CRT scanlines
         #include <colorspace_fragment>
       }`,
     depthTest: false, depthWrite: false,
@@ -740,6 +740,7 @@ export async function create(container, opts) {
       // the game is full screen and wants a steady frame rate: render at 1 device pixel (it is 8-bit anyway)
       // with a lighter shadow map; both come back when it ends
       renderer.setPixelRatio(fn ? 1 : Math.min(devicePixelRatio, 2));
+      inkMat.uniforms.scan.value = fn ? 0.16 : 0;
       const ms = fn ? 2048 : 4096;
       if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); sun.shadow.map = null; }
       resize();
@@ -753,7 +754,7 @@ export async function create(container, opts) {
       // benchmark switches: ink (outline pass + its MSAA target), shadows, edges (fat building lines), trees
       debug(name, on) {
         if (name === "ink") dbg.ink = on;
-        if (name === "shadows") { sun.castShadow = on; }
+        if (name === "shadows") { renderer.shadowMap.autoUpdate = on; if (on) renderer.shadowMap.needsUpdate = true; }
         if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || [])]) p.e.visible = on && p.m.visible;
         if (name === "trees" && lite.tm) lite.tm.visible = on;
         if (name === "msaa") { rt.samples = on ? 4 : 0; rt.dispose(); }

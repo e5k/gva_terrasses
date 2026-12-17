@@ -160,7 +160,7 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa{--px:"Press Start 2P",ui-monospace,monospace;--u:min(1vmin,9px);--b:4px;
   position:absolute;inset:0;z-index:1003;pointer-events:none;color:var(--amber);font-family:var(--px);text-transform:uppercase;
   -webkit-font-smoothing:none;font-smooth:never}
-.santa::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#03141a30 0 2px,transparent 2px 4px)}
+/* scanlines are drawn by the WebGL ink pass (view3d.js uniform scan): a full-screen CSS overlay over the canvas cost frames */
 .santa button{pointer-events:auto}
 .santa .px,.santa .scard,.santa .sbtn{box-shadow:0 calc(-1*var(--b)) 0 0 var(--amber),0 var(--b) 0 0 var(--amber),calc(-1*var(--b)) 0 0 0 var(--amber),var(--b) 0 0 0 var(--amber)}
 .santa .sbar{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:center;gap:clamp(20px,6vw,80px);text-shadow:3px 3px 0 #031f29}
@@ -177,11 +177,10 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .sbtnbar{position:absolute;right:16px;bottom:16px;display:flex;gap:14px}
 .santa .sbtn{font:9px/1 var(--px);text-transform:uppercase;color:var(--amber);background:#031f29;border:0;border-radius:0;padding:8px 10px;margin:var(--b);cursor:pointer}
 .santa .sbtn:hover,.santa .sbtn:focus-visible,.santa .sbtn.on{background:var(--amber);color:#031f29;outline:0}
-.santa .scross{position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%);filter:drop-shadow(2px 2px 0 #031f29);
-  --c:linear-gradient(var(--amber),var(--amber));
+.santa .scross{position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%);--c:linear-gradient(var(--amber),var(--amber));
   background:var(--c) 50% 0/4px 10px no-repeat,var(--c) 50% 100%/4px 10px no-repeat,var(--c) 0 50%/10px 4px no-repeat,var(--c) 100% 50%/10px 4px no-repeat,var(--c) 50% 50%/4px 4px no-repeat}
 .santa .sarrow{position:absolute;left:0;top:0;width:0;height:0;border-style:solid;border-width:22px 0 22px 40px;
-  border-color:transparent transparent transparent var(--amber);filter:drop-shadow(4px 4px 0 #031f29) drop-shadow(0 0 0 var(--orange));animation:sblink .5s steps(1) infinite}
+  border-color:transparent transparent transparent var(--amber);animation:sblink .5s steps(1) infinite}
 .santa.nofx::after{display:none}
 .santa.nofx *{animation:none!important;filter:none!important;text-shadow:none!important}
 .santa .sperf{position:absolute;left:12px;bottom:16px;font:9px/1.4 var(--px);color:var(--cream);background:#031f29cc;padding:6px 8px;max-width:60%}
