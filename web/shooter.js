@@ -370,13 +370,13 @@ export function startShooter(V3, app) {
           acc += 90;
           if (code(x, z) >= 1 && code(x, z) <= 180) continue;              // under a building (passage)
           if (mine.some(o => Math.hypot(o.x - x, o.z - z) < 60)) continue;
-          const sg = { name, x, z, s: null }; mine.push(sg); signs.push(sg);
+          const sg = { name, x, z, a: Math.atan2(bx - ax, bz - az), s: null }; mine.push(sg); signs.push(sg);
         }
         acc -= L;
       }
       if (!mine.length) {                              // short street: one sign in the middle
-        const m = (pts.length >> 2) * 2, x = pts[m], z = pts[m + 1];
-        if (!(code(x, z) >= 1 && code(x, z) <= 180)) { const sg = { name, x, z, s: null }; mine.push(sg); signs.push(sg); }
+        const m = Math.max(2, (pts.length >> 2) * 2), x = pts[m], z = pts[m + 1], a = Math.atan2(pts[m] - pts[m - 2], pts[m + 1] - pts[m - 1]);
+        if (!(code(x, z) >= 1 && code(x, z) <= 180)) { const sg = { name, x, z, a, s: null }; mine.push(sg); signs.push(sg); }
       }
     }
     signT = 0;
@@ -384,7 +384,7 @@ export function startShooter(V3, app) {
   function signMat(name) {
     let m = signMats.get(name); if (m) return m;
     const text = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();   // the pixel font has no accents
-    const fs = 16, padX = 14, arrowH = 12, cv = document.createElement("canvas"), g = cv.getContext("2d");
+    const fs = 16, padX = 14, arrowH = 0, cv = document.createElement("canvas"), g = cv.getContext("2d");
     g.font = `${fs}px "Press Start 2P", monospace`;
     const w = Math.ceil(g.measureText(text).width) + padX * 2, h = fs + 20;
     cv.width = w + 8; cv.height = h + arrowH + 8;
@@ -399,6 +399,28 @@ export function startShooter(V3, app) {
     m = new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5, fog: true });
     m.userData.aspect = cv.width / cv.height; signMats.set(name, m); return m;
   }
+  // a double-headed pixel arrow under each plate, turned every frame to the street's direction on screen
+  const arrowTex = (() => {
+    const cv = document.createElement("canvas"), g = cv.getContext("2d"), u = 4, A = [
+      "..X..................X..", ".XX..................XX.", "XXXXXXXXXXXXXXXXXXXXXXXX", "XXXXXXXXXXXXXXXXXXXXXXXX", ".XX..................XX.", "..X..................X.."];
+    cv.width = A[0].length * u + 8; cv.height = A.length * u + 8;
+    g.fillStyle = "#031f29";
+    A.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "X") for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.fillRect(4 + c * u + ox * 3, 4 + r * u + oy * 3, u, u); }));
+    g.fillStyle = "#edb957";
+    A.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "X") g.fillRect(4 + c * u, 4 + r * u, u, u); }));
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
+    t.userData = { aspect: cv.width / cv.height }; return t;
+  })();
+  const pA = new THREE.Vector3(), pB = new THREE.Vector3();
+  function turnArrows() {
+    for (const sg of signs) {
+      if (!sg.ar || !sg.ar.visible) continue;
+      pA.set(sg.x - Math.sin(sg.a) * 4, sg.ar.position.y, sg.z - Math.cos(sg.a) * 4).project(camera);
+      pB.set(sg.x + Math.sin(sg.a) * 4, sg.ar.position.y, sg.z + Math.cos(sg.a) * 4).project(camera);
+      if (pA.z > 1 || pB.z > 1) continue;
+      sg.ar.material.rotation = Math.atan2((pB.y - pA.y) / camera.aspect, pB.x - pA.x) ;
+    }
+  }
   let signT = 0;
   function updateSigns(dt) {
     if ((signT -= dt) > 0) return; signT = 0.5;
@@ -408,9 +430,11 @@ export function startShooter(V3, app) {
       if (near && !sg.s) {
         const m = signMat(sg.name); sg.s = new THREE.Sprite(m);
         const hgt = 1.8; sg.s.scale.set(hgt * m.userData.aspect, hgt, 1); sg.s.center.set(0.5, 0);
-        sg.s.position.set(sg.x, surfaceAt(sg.x, sg.z) + 4.6, sg.z); signGroup.add(sg.s); added = true;
+        sg.s.position.set(sg.x, surfaceAt(sg.x, sg.z) + 4.45, sg.z); signGroup.add(sg.s); added = true;
+        sg.ar = new THREE.Sprite(new THREE.SpriteMaterial({ map: arrowTex, alphaTest: 0.5, fog: true }));
+        sg.ar.scale.set(1.0 * arrowTex.userData.aspect, 1.0, 1); sg.ar.position.set(sg.x, surfaceAt(sg.x, sg.z) + 3.8, sg.z); signGroup.add(sg.ar);
       }
-      if (sg.s) sg.s.visible = near;
+      if (sg.s) sg.s.visible = sg.ar.visible = near;
     }
     if (added) X.dirty();
   }
@@ -621,44 +645,113 @@ export function startShooter(V3, app) {
   function spawnOne() {
     const r = Math.random(), type = wave >= 2 && !enemies.some(e => e.type === "chef") && r < 0.12 + wave * 0.02 ? "chef" : r < 0.55 ? "skin" : "ss";
     let spot = null;
-    for (let k = 0; k < 50 && !spot; k++) {
-      const a = rnd(0, Math.PI * 2), d = rnd(45, 130), x = pl.x + Math.sin(a) * d, z = pl.z - Math.cos(a) * d;
-      if (!reachAt(x, z) || !free(x, z)) continue;
+    for (let k = 0; k < 80 && !spot; k++) {    // anywhere round you, 35-170 m off, apart from the others, out of sight if we can
+      const a = rnd(0, Math.PI * 2), d = 35 + 115 * Math.sqrt(Math.random()), x = pl.x + Math.sin(a) * d, z = pl.z - Math.cos(a) * d;
+      if (!reachAt(x, z) || !clear(x, z, 0.5) || !flowDir(x, z, eDir)) continue;   // on the path map round you
+      if (k < 60 && enemies.some(o => Math.hypot(o.x - x, o.z - z) < 18)) continue;
       const y = surfaceAt(x, z);
-      if (k < 35 && los(eye3.set(x, y + 1.6, z), plEye)) continue;     // out of sight if we can
+      if (k < 40 && los(eye3.set(x, y + 1.6, z), plEye)) continue;
       spot = [x, z, y];
     }
     if (!spot) return false;
     const T = TYPES[type], hp = T.hp + (type === "chef" ? Math.floor(wave / 3) : 0);
-    enemies.push({ type, T, x: spot[0], z: spot[1], y: spot[2], yaw: 0, hp, hp0: hp, cool: rnd(0.8, 2), see: false, seeT: rnd(0, 0.3),
-      ph: rnd(0, 6), hitT: 0, stun: 0, kx: 0, kz: 0, stuck: 0, side: Math.random() < 0.5 ? -1 : 1 });
+    // about half start on patrol, strolling the streets until they see or hear you (or lose patience)
+    const patrol = Math.random() < 0.5 ? rnd(4, 14) : 0;
+    enemies.push({ type, T, x: spot[0], z: spot[1], y: spot[2], yaw: rnd(-Math.PI, Math.PI), hp, hp0: hp, cool: rnd(0.8, 2.5), see: false, seeT: rnd(0, 0.3),
+      ph: rnd(0, 6), hitT: 0, stun: 0, kx: 0, kz: 0, stuck: 0, side: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.15),
+      patrol, head: rnd(-Math.PI, Math.PI), headT: rnd(2, 5), direct: false });
     return true;
   }
   function nextWave() {
-    wave++; toSpawn = Math.min(40, 3 + wave * 2); spawnT = 0.5;
+    wave++; toSpawn = Math.min(40, 3 + wave * 2); spawnT = rnd(0.3, 1.2);
     banner(`VAGUE ${wave}`, wave === 1 ? "LIBEREZ GENEVE!" : wave % 3 === 0 ? "LE CHEF ARRIVE!" : "ILS ARRIVENT!", 2000, "rocket");
     sfx.wave(); hud();
   }
+  // body clearance: the centre and four points at radius r are all walkable
+  const clear = (x, z, r = 0.3) => free(x, z) && free(x + r, z) && free(x - r, z) && free(x, z + r) && free(x, z - r);
+  // can we walk straight there? (sampled every metre on the fine grid)
+  function walkLine(ax, az, bx, bz) {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L);
+    for (let k = 1; k <= n; k++) { const f = k / n; if (!clear(ax + (bx - ax) * f, az + (bz - az) * f, 0.3)) return false; }
+    return true;
+  }
+  function snapAlongFlow(e) {        // jump to the centre of the next cell down the flow field (only when nobody sees it)
+    const c = (e.x >> 1) - fc0, r = (e.z >> 1) - fr0;
+    if (c < 1 || r < 1 || c >= FB - 1 || r >= FB - 1) return false;
+    let best = flow[r * FB + c] < 0 ? 1e9 : flow[r * FB + c], bc = null;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const v = flow[(r + dr) * FB + c + dc]; if (v >= 0 && v < best) { best = v; bc = [c + dc, r + dr]; }
+    }
+    if (!bc) return false;
+    const x = (bc[0] + fc0) * 2 + 1, z = (bc[1] + fr0) * 2 + 1;
+    if (!free(x, z)) return false;
+    e.x = x; e.z = z; return true;
+  }
+  function waypoint(e) {
+    let c = (e.x >> 1) - fc0, r = (e.z >> 1) - fr0;
+    if (c < 1 || r < 1 || c >= FB - 1 || r >= FB - 1) return null;
+    if (flow[r * FB + c] < 0) {            // off the field: nearest cell on it
+      let best = 1e9, bc = -1, br = -1;
+      for (let dr = -3; dr <= 3; dr++) for (let dc = -3; dc <= 3; dc++) {
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= FB || rr >= FB) continue;
+        const v = flow[rr * FB + cc]; if (v >= 0 && v + Math.hypot(dr, dc) < best) { best = v + Math.hypot(dr, dc); bc = cc; br = rr; }
+      }
+      return bc < 0 ? null : [(bc + fc0) * 2 + 1, (br + fr0) * 2 + 1];
+    }
+    let pick = null;
+    for (let step = 0; step < 10; step++) {
+      let best = flow[r * FB + c], bc = 0, br = 0;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= FB || rr >= FB) continue;
+        const v = flow[rr * FB + cc]; if (v >= 0 && v < best) { best = v; bc = dc; br = dr; }
+      }
+      if (!bc && !br) break;
+      c += bc; r += br;
+      const x = (c + fc0) * 2 + 1, z = (r + fr0) * 2 + 1;
+      if (step === 0 || walkLine(e.x, e.z, x, z)) pick = [x, z]; else break;
+    }
+    return pick;
+  }
   function enemyMove(e, dt) {
-    const T = e.T, spd = T.speed * (1 + Math.min(0.5, wave * 0.03)) * (e.stun > 0 ? 0 : 1);
+    const T = e.T, spd = T.speed * e.pace * (1 + Math.min(0.5, wave * 0.03)) * (e.stun > 0 ? 0 : 1);
     const dx = pl.x - e.x, dz = pl.z - e.z, dist = Math.hypot(dx, dz);
     let mx = 0, mz = 0;
-    const want = T.melee ? 1.1 : e.see ? (dist > T.range * 0.6 ? 1 : 0) : 1;   // gunmen stop once in range with a clear shot
-    if (want && dist > (T.melee ? 1.1 : 3)) {
-      if (e.see && dist < 30) { mx = dx / dist; mz = dz / dist; }
-      else if (flowDir(e.x, e.z, eDir)) { mx = eDir.x; mz = eDir.z; }
-      else { mx = dx / dist; mz = dz / dist; }
-      if (e.stuck > 0.6) { const t = mx; mx = -mz * e.side; mz = t * e.side; if (e.stuck > 1.6) e.stuck = 0; }   // sidestep when blocked
+    if (e.patrol > 0) {                // strolling: keep a heading, turn when blocked or bored
+      e.patrol -= dt; e.headT -= dt;
+      if (e.see || dist < 20) e.patrol = 0;
+      const hx = Math.sin(e.head), hz = Math.cos(e.head);
+      if (e.headT <= 0 || !clear(e.x + hx * 2, e.z + hz * 2, 0.4)) { e.head = rnd(-Math.PI, Math.PI); e.headT = rnd(2, 6); }
+      else { mx = hx * 0.45; mz = hz * 0.45; }
+    } else {
+      const want = T.melee ? 1 : e.see ? (dist > T.range * 0.6 ? 1 : 0) : 1;   // gunmen stop once in range with a clear shot
+      if (want && dist > (T.melee ? 1.1 : 3)) {
+        if (e.direct) { mx = dx / dist; mz = dz / dist; }                       // a clear straight run to the player
+        else {
+          // follow the flow field, aiming at the furthest cell down the path that can be walked to in a straight line
+          // (string pulling): smooth corners instead of grazing every wall
+          if ((e.wpT = (e.wpT || 0) - dt) <= 0 || !e.wp || Math.hypot(e.wp[0] - e.x, e.wp[1] - e.z) < 1) { e.wpT = 0.4; e.wp = waypoint(e); }
+          if (e.wp) { const wx = e.wp[0] - e.x, wz = e.wp[1] - e.z, L = Math.hypot(wx, wz) || 1; mx = wx / L; mz = wz / L; }
+          else if (flowDir(e.x, e.z, eDir)) { mx = eDir.x; mz = eDir.z; }
+          else { mx = dx / dist; mz = dz / dist; }
+        }
+        if (e.stuck > 0.5) {
+          // blocked: if nobody is looking, hop to the next cell down the flow field; else step sideways
+          if (!e.see && snapAlongFlow(e)) e.stuck = 0;
+          else { const t = mx; mx = -mz * e.side; mz = t * e.side; if (e.stuck > 1.4) { e.stuck = 0; e.side = -e.side; } }
+          if (e.stuck > 0 && e.stuckLong > 5 && snapAlongFlow(e)) { e.stuck = 0; e.stuckLong = 0; }
+        }
+      }
     }
-    // knockback from the Ampli-canon / Jet d'eau
-    let vx = mx * spd + e.kx, vz = mz * spd + e.kz;
+    let vx = mx * spd + e.kx, vz = mz * spd + e.kz;     // + knockback from the Ampli-canon / Jet d'eau
     e.kx *= Math.max(0, 1 - 4 * dt); e.kz *= Math.max(0, 1 - 4 * dt);
     const nx = e.x + vx * dt, nz = e.z + vz * dt, ox = e.x, oz = e.z;
-    if (free(nx, nz) && free(nx + Math.sign(vx) * 0.3, nz) && free(nx, nz + Math.sign(vz) * 0.3)) { e.x = nx; e.z = nz; }
-    else if (free(nx, e.z) && free(nx + Math.sign(vx) * 0.3, e.z)) e.x = nx;
-    else if (free(e.x, nz) && free(e.x, nz + Math.sign(vz) * 0.3)) e.z = nz;
+    if (clear(nx, nz)) { e.x = nx; e.z = nz; }
+    else if (clear(nx, e.z)) e.x = nx;
+    else if (clear(e.x, nz)) e.z = nz;
+    else if (!clear(e.x, e.z) && free(nx, nz)) { e.x = nx; e.z = nz; }   // already scraping a wall: let it slide off
     const moved = Math.hypot(e.x - ox, e.z - oz);
-    if ((mx || mz) && moved < spd * dt * 0.3) e.stuck += dt; else e.stuck = Math.max(0, e.stuck - dt);
+    if ((mx || mz) && moved < spd * Math.hypot(mx, mz) * dt * 0.3) { e.stuck += dt; e.stuckLong = (e.stuckLong || 0) + dt; }
+    else { e.stuck = Math.max(0, e.stuck - dt); e.stuckLong = Math.max(0, (e.stuckLong || 0) - dt * 0.5); }
     for (const o of enemies) {          // keep a little apart
       if (o === e) continue; const sx = e.x - o.x, sz = e.z - o.z, d2 = sx * sx + sz * sz;
       if (d2 < 0.64 && d2 > 1e-6) { const d = Math.sqrt(d2), p = (0.8 - d) * 0.5; if (free(e.x + sx / d * p, e.z + sz / d * p)) { e.x += sx / d * p; e.z += sz / d * p; } }
@@ -666,14 +759,18 @@ export function startShooter(V3, app) {
     e.y += (surfaceAt(e.x, e.z) - e.y) * Math.min(1, dt * 10);
     e.walk = moved / Math.max(dt, 1e-3);
     // face the player when seen, else the way we walk
-    const ty = e.see || dist < 12 ? Math.atan2(dx, dz) : (moved > 1e-3 ? Math.atan2(e.x - ox, e.z - oz) : e.yaw);
+    const ty = (e.see || dist < 12) && !e.patrol ? Math.atan2(dx, dz) : (moved > 1e-3 ? Math.atan2(e.x - ox, e.z - oz) : e.yaw);
     let dy = ty - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * Math.min(1, dt * 8);
     return dist;
   }
   function enemyAct(e, dt, dist) {
     const T = e.T;
     e.seeT -= dt;
-    if (e.seeT <= 0) { e.seeT = 0.25; e.see = dist < 90 && los(eye3.set(e.x, e.y + 1.6, e.z), plEye); }
+    if (e.seeT <= 0) {
+      e.seeT = 0.25; e.see = dist < 90 && los(eye3.set(e.x, e.y + 1.6, e.z), plEye);
+      e.direct = e.see && dist < 40 && walkLine(e.x, e.z, pl.x, pl.z);      // seen across the Rhône is not a way across it
+    }
+    if (e.patrol > 0) return;
     if (e.stun > 0) { e.stun -= dt; return; }
     e.cool -= dt;
     if (e.cool > 0 || mode !== "play") return;
@@ -699,7 +796,7 @@ export function startShooter(V3, app) {
     if (pl.hp <= 0) over();
   }
   function damage(e, d, kx = 0, kz = 0, stun = 0) {
-    e.hp -= d; e.hitT = 0.12; e.kx += kx; e.kz += kz; e.stun = Math.max(e.stun, stun); e.see = true;
+    e.hp -= d; e.hitT = 0.12; e.kx += kx; e.kz += kz; e.stun = Math.max(e.stun, stun); e.see = true; e.patrol = 0;
     if (e.hp <= 0) {
       const i = enemies.indexOf(e); if (i >= 0) enemies.splice(i, 1);
       const cols = { chef: [COL.coat, COL.coatD, COL.skin, COL.hair, COL.red], ss: [COL.black, COL.blackL, COL.skin, COL.silver, COL.red], skin: [COL.red, COL.jeans, COL.skin, COL.oxblood, COL.white] }[e.type];
@@ -795,7 +892,7 @@ export function startShooter(V3, app) {
       if (h) { h.e.jetD = (h.e.jetD || 0) + dt * 6; if (h.e.jetD >= 1) { h.e.jetD -= 1; damage(h.e, 1, fwd.x * 5, fwd.z * 5, 0.3); } else { h.e.kx += fwd.x * 12 * dt; h.e.kz += fwd.z * 12 * dt; } }
     }
   }
-  function alertNear(r) { for (const e of enemies) if (Math.hypot(e.x - pl.x, e.z - pl.z) < r) e.seeT = 0; }
+  function alertNear(r) { for (const e of enemies) if (Math.hypot(e.x - pl.x, e.z - pl.z) < r) { e.seeT = 0; e.patrol = 0; } }
   let flashT = 0;
   function showFlash() { flashT = 0.06; }
   function flash(col, a) { flashA = a; X.flash(col, a); }
@@ -1020,7 +1117,7 @@ export function startShooter(V3, app) {
     if (mode === "play") {
       if ((flowT -= dt) <= 0) { flowT = 0.35; updateFlow(pl.x, pl.z); }
       if (!enemies.length && !toSpawn) { if ((restT -= dt) <= 0) { nextWave(); restT = 3; } }
-      if (toSpawn && (spawnT -= dt) <= 0 && enemies.length < 24) { if (spawnOne()) toSpawn--; spawnT = rnd(0.6, 1.6); }
+      if (toSpawn && (spawnT -= dt) <= 0 && enemies.length < 24) { if (spawnOne()) toSpawn--; spawnT = Math.random() < 0.3 ? rnd(0.1, 0.4) : rnd(0.8, 2.6); }
       shoot(dt);
     }
     for (const e of [...enemies]) {
@@ -1028,10 +1125,14 @@ export function startShooter(V3, app) {
       const d = live ? enemyMove(e, live) : Math.hypot(pl.x - e.x, pl.z - e.z);
       if (live) enemyAct(e, live, d);
       // villains lost far behind are brought back in front again
-      if (live && d > 220) { const i = enemies.indexOf(e); enemies.splice(i, 1); toSpawn++; }
+      if (live && d > 220) { const i = enemies.indexOf(e); enemies.splice(i, 1); toSpawn++; continue; }
+      // no progress for 8 s, out of sight and not on patrol: stuck in some corner, so it comes back elsewhere
+      if (live && !e.patrol && !e.see) {
+        if (d < (e.bestD ?? 1e9) - 3) { e.bestD = d; e.bestT = 0; } else if ((e.bestT = (e.bestT || 0) + live) > 8) { enemies.splice(enemies.indexOf(e), 1); toSpawn++; }
+      } else e.bestT = 0;
     }
     placeEnemies(now);
-    pickups(dt, now); updateSigns(dt);
+    pickups(dt, now); updateSigns(dt); turnArrows();
     stepParticles(dt); stepTracers(dt);
     // weapon in hand: bob, recoil, kick
     recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
@@ -1061,6 +1162,7 @@ export function startShooter(V3, app) {
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
     scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
+    arrowTex.dispose(); for (const sg of signs) sg.ar?.material.dispose();
     const objs = [pts, tLines, mugs, vm, flashMesh, ...cacheMeshes.map(c => c.m)];
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }

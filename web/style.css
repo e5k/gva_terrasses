@@ -215,7 +215,7 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 @keyframes spop{0%{transform:translate(-50%,0);opacity:1}80%{opacity:1}100%{transform:translate(-50%,-60px);opacity:0}}
 
 /* HUD: shooter button icon, and the Halloween ghost that only says no */
-#shoot3d svg{display:block}
+#santa3d svg,#shoot3d svg,#ghost3d svg{display:block}
 #ghost3d{position:relative}
 #ghost3d.no::after{content:"No.";position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
   font:700 14px/1 system-ui,sans-serif;color:#031f29;background:var(--cream);padding:6px 10px;white-space:nowrap;animation:ghostno 1.6s steps(1) both}
