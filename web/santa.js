@@ -1,10 +1,11 @@
-// "Père Noël" mini-game: from the roof of the Quai Vernets tower, throw snowballs at Santa's sleigh as it crosses
+// "Père Noël" mini-game: from the towers of Saint-Pierre cathedral, throw snowballs at Santa's sleigh as it crosses
 // the sky over Geneva. Every three hits earn a homing firework rocket.
 // Plugs into view3d.js through setGame()/gameCtx(); loaded only when the game is opened.
 
 import { santaFace } from "./santaface.js";
 
-const TOWER = [2499522, 1116643];       // LV95: tallest Quai Vernets tower (≈ 86 m), centre of its roof
+const TOWER = [2500423, 1117453];       // LV95: Saint-Pierre cathedral, on top of the old town, central to the whole city
+const RADIUS = 1500;                     // only the city within this distance is drawn while playing (fog hides the edge)
 const EYE = 10;                          // eye above the roof: a lookout on the mast, so the flat roof doesn't hide the city (m)
 const ROUND = 60;                        // seconds per round
 const BALL_V = 320, GRAV = 9.81;         // snowball speed (m/s) and gravity
@@ -21,6 +22,7 @@ export function startSanta(V3, app) {
   const [tx, tz] = X.lv95ToScene(...TOWER);
   const roof = X.roofAt(tx, tz), gTower = X.groundAt(tx, tz);
   const eye = new THREE.Vector3(tx, roof + EYE, tz);
+  X.crop({ cx: tx, cz: tz, radius: RADIUS });
   const saved = { cam: V3.getCam(), fov: camera.fov };
   let yaw = 0.57, pitch = 0.08;          // look NNE, over the Arve towards the old town and the Rade
 
@@ -486,7 +488,7 @@ export function startSanta(V3, app) {
     document.removeEventListener("pointerlockchange", onLock);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey);
     clearTimeout(toastT);
-    V3.setGame(null);
+    V3.setGame(null); X.crop(null);
     for (const o of [santa, pts, ...balls.map(b => b.m)]) {
       scene.remove(o);
       o.traverse(n => { n.geometry?.dispose(); });

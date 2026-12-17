@@ -260,7 +260,7 @@ export async function create(container, opts) {
     lodQueue = [];
     for (const x of tiles) {
       const dist = Math.hypot(x.cx - t.x, x.cz - t.z);
-      const want = LITE ? (dist < mid ? 1 : 2) : dist < near ? 1 : dist < mid ? 2 : 4;
+      const want = LITE ? (dist < (game ? 450 : mid) ? 1 : 2) : dist < near ? 1 : dist < mid ? 2 : 4;
       if (want !== x.lod) lodQueue.push([dist, x, want]);
     }
     lodQueue.sort((a, b) => a[0] - b[0]);
@@ -278,6 +278,8 @@ export async function create(container, opts) {
   const pickExtra = [];
   // lite: crisp vector edges (roof outlines + wall corners) as screen-space fat lines, drawn into the ink target
   const edgeMat = new LineMaterial({ color: C.abyss, linewidth: 1.5, transparent: false });
+  const lite = {};                         // drawn model parts, kept for crop()
+  let cropFog = null;
   if (LITE) {
     function prisms(list, color) {        // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry
       const P = [], L = [];
@@ -314,10 +316,10 @@ export async function create(container, opts) {
       m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
       const eg = new LineSegmentsGeometry(); eg.setPositions(L);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
-      return m;
+      return { m, e };
     }
-    prisms(BL, new THREE.Color(...CLS[1]));
-    prisms(BR, new THREE.Color(...CLS[4]));
+    lite.prisms = prisms;
+    lite.full = [prisms(BL, new THREE.Color(...CLS[1])), prisms(BR, new THREE.Color(...CLS[4]))];
     // trees: one low-poly crown per canopy peak (instanced)
     const n = TR.length / 5;
     const crown = new THREE.IcosahedronGeometry(1, 1);
@@ -329,6 +331,7 @@ export async function create(container, opts) {
       tm.setMatrixAt(i, o.matrix);
     }
     tm.castShadow = tm.receiveShadow = true; scene.add(tm);
+    lite.tm = tm; lite.crown = crown; lite.crownLow = new THREE.IcosahedronGeometry(1, 0);   // 20 instead of 80 triangles
   }
 
   // ---------------------------------------------------------------- terraces: footprint + screen-size marker
@@ -719,7 +722,7 @@ export async function create(container, opts) {
       active = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
       window.removeEventListener("keydown", onKeyDown); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", clearKeys);
       scene.traverse(o => { o.geometry?.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { x.map?.dispose(); x.dispose(); }); });
-      rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+      lite.crownLow?.dispose(); lite.crown?.dispose(); rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     },
     setOrigin(lon, lat) { place(origin, lon, lat); },
     setMe(lon, lat) { place(me, lon, lat); },
@@ -740,6 +743,32 @@ export async function create(container, opts) {
       THREE, scene, camera, controls, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
       dirty() { layersDirty = true; },
       info: () => renderer.info.render, pixelRatio: () => renderer.getPixelRatio(),
+      // draw only what lies within `radius` m of (cx, cz): terrain tiles, buildings, bridges, trees; fog hides the
+      // edge. crop(null) brings the whole city back.
+      crop(c) {
+        const on = !!c;
+        if (on) { cropFog ??= [scene.fog.near, scene.fog.far]; scene.fog.near = c.radius * 0.45; scene.fog.far = c.radius * 0.98; }
+        else if (cropFog) { [scene.fog.near, scene.fog.far] = cropFog; cropFog = null; }
+        const tileR = TILE * R * 0.71;
+        for (const t of tiles) t.m.visible = !on || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
+        if (!LITE) return;
+        const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 8) if (Math.hypot(o[k] - c.cx, o[k + 1] - c.cz) < c.radius) return true; return false; };
+        if (on && !lite.cut) lite.cut = [lite.prisms(BL.filter(near), new THREE.Color(...CLS[1])), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]))];
+        for (const p of lite.full) p.m.visible = p.e.visible = !on;
+        for (const p of lite.cut || []) p.m.visible = p.e.visible = on;
+        const tm = lite.tm, n = TR.length / 5;
+        if (on) {         // instances nearest first, then draw only those inside the radius
+          if (!lite.treeOrder) {
+            const d = Array.from({ length: n }, (_, i) => [Math.hypot(TR[i * 5] - c.cx, TR[i * 5 + 1] - c.cz), i]).sort((a, b) => a[0] - b[0]);
+            const M = new THREE.Matrix4(), src = tm.instanceMatrix.array.slice();
+            d.forEach(([, i], k) => { M.fromArray(src, i * 16); tm.setMatrixAt(k, M); });
+            tm.instanceMatrix.needsUpdate = true; lite.treeOrder = d;
+          }
+          tm.count = lite.treeOrder.findIndex(([dd]) => dd > c.radius); if (tm.count < 0) tm.count = n;
+        } else tm.count = n;
+        tm.geometry = on ? lite.crownLow : lite.crown;
+        layersDirty = true;
+      },
       // build every terrain tile for the current view and compile all shaders now, in one go, so the first
       // seconds of play don't stutter while tiles and materials are made on demand
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
