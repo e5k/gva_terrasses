@@ -7,6 +7,7 @@
 // the WebGL ink pass), villains/mugs are instanced, nothing in the city is rebuilt while you walk or turn.
 
 import { toLV95 } from "./view3d.js";
+import { makeSwans } from "./swans.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -676,6 +677,7 @@ export function startShooter(V3, app) {
     for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
     for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
+    swans.dots(dot);
     g.restore();
     g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
   }
@@ -715,6 +717,19 @@ export function startShooter(V3, app) {
   hideMelee();
   const best0 = best();
 
+  // the swans of the Bains des Pâquis (swans.js): a side game with pebbles, entered by walking up to the swan on the jetty
+  const swans = makeSwans({
+    THREE, scene, camera, vox, toon, rnd, clamp, pl, sph, emit, noise, tone, EYE, SX, SZ, code, free, solid, surfaceAt, groundAt, nearestReach, sfx, q,
+    touch: TOUCH, toScene: ll => X.lv95ToScene(...toLV95(...ll)), audioIO: () => audio() && { ac, master },
+    yaw: () => yaw, mode: () => mode, firing: () => firing, score: () => score,
+    banner, pop, flash, hud, hurt: d => hurt(d), kick: k => { recoil = Math.max(recoil, k); },
+    addScore: n => { score += n; hud(); }, heal: n => { pl.hp = Math.min(100, pl.hp + n); hud(); },
+    onEnter(geo) {
+      enemies.length = 0; firing = false; hoseOn(false); sawOn(false); swingT = 0; vm.geometry = geo; recoil = -0.6; hud();
+    },
+    onExit() { vm.geometry = VM[weapon]; recoil = -0.6; firing = false; hud(); },
+  });
+
   function hud() {
     const pad = n => String(n * 100).padStart(6, "0");
     q(".sscore").textContent = pad(score); q(".shi").textContent = pad(Math.max(score, best0));
@@ -722,8 +737,8 @@ export function startShooter(V3, app) {
     const n = Math.ceil(pl.hp / 10);
     q(".hp").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < n));
     q(".shealth").classList.toggle("low", pl.hp <= 30);
-    q(".sname").textContent = WEAPONS[weapon].name;
-    q(".sammo").textContent = weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" ? `${Math.round(ammo[weapon])}%` : "∞";
+    q(".sname").textContent = swans?.active ? `GALETS · CYGNES ${swans.wave}/3` : WEAPONS[weapon].name;
+    q(".sammo").textContent = swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" ? `${Math.round(ammo[weapon])}%` : "∞";
     q(".sslots").querySelectorAll("i").forEach(d => { d.classList.toggle("have", have[d.dataset.w]); d.classList.toggle("on", d.dataset.w === weapon); });
   }
 
@@ -880,7 +895,7 @@ export function startShooter(V3, app) {
   function hurt(dmg, from) {
     if (mode !== "play") return;
     pl.hp = Math.max(0, pl.hp - dmg); pl.shake = 0.25; flash(0xff2a1a, 0.38); sfx.hurt(); hud();
-    if (pl.hp <= 0) over();
+    if (pl.hp <= 0) { if (swans.active) swans.knockout(); else over(); }
   }
   function damage(e, d, kx = 0, kz = 0, stun = 0) {
     e.hp -= d; e.hitT = 0.12; e.kx += kx; e.kz += kz; e.stun = Math.max(e.stun, stun); e.see = true; e.patrol = 0;
@@ -932,6 +947,7 @@ export function startShooter(V3, app) {
   function muzzlePos(out) { return out.set(0.17, -0.15, -0.62).applyQuaternion(camera.quaternion).add(camera.position); }
   function shoot(dt) {
     if (mode !== "play") return;
+    if (swans.active) { if (firing && !dt) swans.press(); return; }
     camera.getWorldDirection(fwd); ro.copy(camera.position);
     if (weapon === "pistol") {
       if (coolT > 0 || !firing) return;
@@ -1017,7 +1033,7 @@ export function startShooter(V3, app) {
   function showFlash() { flashT = 0.06; }
   function flash(col, a) { flashA = a; X.flash(col, a); }
   function setWeapon(w) {
-    if (!have[w] || w === weapon) return;
+    if (!have[w] || w === weapon || swans?.active) return;
     hoseOn(false); sawOn(false); swingT = 0; weapon = w; vm.geometry = VM[w]; recoil = -0.6; coolT = Math.max(coolT, 0.25); hud();
   }
 
@@ -1151,7 +1167,7 @@ export function startShooter(V3, app) {
     card(`<h3 class="sjump">SHOOT THE NAZI!</h3><canvas class="sface" width="376" height="134"></canvas>
       <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
         : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-7 OU TAB: ARMES"}<br>
-      BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE...${TOUCH && !STANDALONE && !FS_API
+      BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
         ? "<br><span class=\"sfs\">PLEIN ECRAN: PARTAGE > SUR L'ECRAN D'ACCUEIL</span>" : ""}</p>
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
@@ -1175,6 +1191,7 @@ export function startShooter(V3, app) {
   // weapon menu (Tab or Q): pauses the game, pick with a click or a number
   let menuOpening = false;
   function openMenu() {
+    if (swans.active) return;
     mode = "menu"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300);
     const c = q(".scard");
@@ -1224,7 +1241,7 @@ export function startShooter(V3, app) {
       for (const c of cacheMeshes) if (!spotList.includes(c)) { c.taken = false; c.m.visible = true; }
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
     }
-    enemies.length = 0; P.length = 0; tracers.length = 0;
+    swans.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = 0; swingT = 0;
     restT = 1.2; hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
@@ -1251,13 +1268,13 @@ export function startShooter(V3, app) {
     const at = camera.position.clone().addScaledVector(fwd, 8);
     const M = new THREE.Matrix4().setPosition(at);
     for (const K of Object.values(kinds)) { K.body.count = 1; K.legs.count = 1; K.body.setMatrixAt(0, M); K.legs.setMatrixAt(0, M); K.body.instanceMatrix.needsUpdate = K.legs.instanceMatrix.needsUpdate = true; }
-    mugs.count = 1; mugs.setMatrixAt(0, M); mugs.instanceMatrix.needsUpdate = true;
+    mugs.count = 1; mugs.setMatrixAt(0, M); mugs.instanceMatrix.needsUpdate = true; swans.warm(M);
     emit(at.x, at.y, at.z, 0, 0, 0, 0xffffff, 0.01); stepParticles(0);
     flashMesh.visible = true; flashMesh.position.copy(at);
     if (TOUCH) X.chunks({ cx: pl.x, cz: pl.z, radius: 520 });
     X.dirty(); X.warm();
     for (const K of Object.values(kinds)) { K.body.count = K.legs.count = 0; }
-    mugs.count = 0; flashMesh.visible = false;
+    mugs.count = 0; flashMesh.visible = false; swans.unwarm();
   }
 
   // ---------------------------------------------------------------- per frame
@@ -1346,7 +1363,7 @@ export function startShooter(V3, app) {
       const lvl = 1 + Math.floor(kills / 8);
       if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? "LE CHEF ROMPT LES RANGS!" : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
       const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45));
-      if (enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
+      if (!swans.active && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
     for (const e of [...enemies]) {
@@ -1361,6 +1378,7 @@ export function startShooter(V3, app) {
       } else e.bestT = 0;
     }
     placeEnemies(now);
+    swans.update(live, now);
     pickups(dt, now); updateSigns(dt); turnArrows();
     stepParticles(dt); stepTracers(dt);
     // weapon in hand: bob, recoil, kick
@@ -1368,7 +1386,10 @@ export function startShooter(V3, app) {
     vmOff.set(0.2 + Math.cos(pl.bob * 0.5) * 0.012 * pl.moving, -0.19 + bobY * 0.3 - Math.abs(recoil) * 0.02 - (recoil < 0 ? 0.25 * -recoil : 0), -0.36 + recoil * 0.05);
     vm.position.copy(vmOff).applyQuaternion(camera.quaternion).add(camera.position);
     vm.quaternion.copy(camera.quaternion); vm.rotateY(0.12);
-    if (MELEE.includes(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
+    if (swans.active) {                  // a pebble: drawn back while you hold the throw
+      const c = swans.charge / 0.8;
+      vm.position.add(fwd.clone().multiplyScalar(-0.12 * c)); vm.position.y += 0.05 * c; vm.rotateX(-0.6 * c - (recoil > 0 ? recoil * 0.3 : 0));
+    } else if (MELEE.includes(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
       const W = WEAPONS[weapon], k = swingT > 0 ? 1 - swingT / W.swing : 0, a = Math.sin(Math.PI * k);
       vm.rotateZ(-0.25 + a * 0.9); vm.rotateX(-0.3 - a * 1.6);
     } else vm.rotateX(0.06 + (recoil > 0 ? recoil * 0.12 : 0));
@@ -1380,7 +1401,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs };
+    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, groundAt, surfaceAt };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -1401,6 +1422,7 @@ export function startShooter(V3, app) {
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
+    swans.dispose();
     for (const m of mats) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);

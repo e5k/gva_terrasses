@@ -283,3 +283,4 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .felt i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;border:1px solid #f5e9cf60}
 .felt{font-size:13px;color:var(--muted)}.felt b{color:var(--ink)}
 .feltpop{margin:4px 0}
+.santa .spop.kwak{font-size:18px;color:#f6f3ea;top:-120px;text-shadow:3px 3px 0 #c23a22,5px 5px 0 #031f29}
