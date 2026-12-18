@@ -7,6 +7,7 @@
 // the WebGL ink pass), villains/mugs are instanced, nothing in the city is rebuilt while you walk or turn.
 
 import { toLV95 } from "./view3d.js";
+import { startSkate } from "./skate.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -616,6 +617,7 @@ export function startShooter(V3, app) {
     else if (b.dataset.a === "close") closeMenu();
     else if (b.dataset.a === "mute") { muted = !muted; localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); muteLabel(); if (master) master.gain.value = muted ? 0 : 0.5; b.textContent = muted ? "SOUND OFF" : "SOUND ON"; }
     else if (b.dataset.a === "quit") stop();
+    else if (b.dataset.a.startsWith("sk:")) skate?.choose(b.dataset.a.slice(3));
   });
   let toastT = 0;
   function banner(big, small = "", ms = 2200, cls = "") {
@@ -676,6 +678,7 @@ export function startShooter(V3, app) {
     for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
     for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
+    const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     g.restore();
     g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
   }
@@ -713,6 +716,17 @@ export function startShooter(V3, app) {
   function toStart() { const [x, z, a] = startSpot(); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; }
   toStart();
   hideMelee();
+  // Plainpalais skatepark (skate.js): a skateboard on the deck; the drawn model only
+  const skate = X.skatepark ? startSkate({ X, THREE, scene, camera, controls, vox, toon, COL, PAL, emit, burst, flash, TOUCH, el,
+    snd: { audio, noise, tone, noiseSrc, master: () => master },
+    card, banner, pop, hideCard: () => { q(".scard").hidden = true; },
+    setMode: m => { mode = m; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
+    unlock: () => { menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300); },
+    resume: () => { q(".scard").hidden = true; mode = "play"; last = 0; hud(); if (!TOUCH) canvas.requestPointerLock?.(); },
+    hands: on => { vm.visible = on; },
+    sync: (x, z, y, a) => { pl.x = x; pl.z = z; yaw = a; },
+    place: (x, z, a) => { const [nx, nz] = nearestReach(Math.round(x), Math.round(z)); pl.x = nx; pl.z = nz; pl.y = surfaceAt(nx, nz) + EYE; yaw = a; pitch = 0; },
+  }) : null;
   const best0 = best();
 
   function hud() {
@@ -1127,6 +1141,7 @@ export function startShooter(V3, app) {
   const KEYS = new Set();
   const onKey = e => {
     const down = e.type === "keydown";
+    if (skate && mode.startsWith("skate")) { skate.key(e); return; }
     if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); else if (mode === "menu") closeMenu(); } e.preventDefault(); return; }
     if (e.code === "KeyP" && down) { perfOn = !perfOn; perf.hidden = !perfOn; return; }
     if (e.code === "Space" || e.code === "Enter") {
@@ -1139,7 +1154,7 @@ export function startShooter(V3, app) {
     KEYS.run = e.shiftKey;
     if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
   };
-  const onBlur = () => { KEYS.clear(); firing = false; if (mode === "play") pause(); };
+  const onBlur = () => { KEYS.clear(); firing = false; skate?.blur(); if (mode === "play") pause(); };
   canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerdown", onDown);
   addEventListener("pointerup", onUp); canvas.addEventListener("wheel", onWheel, { passive: true });
   document.addEventListener("pointerlockchange", onLock);
@@ -1310,6 +1325,12 @@ export function startShooter(V3, app) {
       if (smooth >= SMOOTH_N || (warmed && now - warmed > LOAD_MAX)) ready = true;
       loadUI();
     }
+    if (mode === "skate") {             // riding the skatepark: skate.js has the camera; the villains wait
+      skate.tick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); updateSigns(dt); turnArrows();
+      if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
+      if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
+      return;
+    }
     const live = mode === "play" ? dt : 0;
     looking = Math.max(0, looking - dt); aimAssist(live);
     if (TOUCH && (chunkT -= dt) <= 0 && !flyIn) { chunkT = 0.5; X.chunks({ cx: pl.x, cz: pl.z, radius: 520 }); }
@@ -1361,7 +1382,7 @@ export function startShooter(V3, app) {
       } else e.bestT = 0;
     }
     placeEnemies(now);
-    pickups(dt, now); updateSigns(dt); turnArrows();
+    pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); updateSigns(dt); turnArrows();
     stepParticles(dt); stepTracers(dt);
     // weapon in hand: bob, recoil, kick
     recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
@@ -1380,7 +1401,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs };
+    setAim: (y, p) => { yaw = y; pitch = p; }, skate, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -1391,7 +1412,7 @@ export function startShooter(V3, app) {
     removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);
     document.removeEventListener("pointerlockchange", onLock);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("blur", onBlur);
-    clearTimeout(toastT); clearInterval(faceT); hoseOn(false); sawOn(false); clearTimeout(awardT);
+    clearTimeout(toastT); clearInterval(faceT); hoseOn(false); sawOn(false); clearTimeout(awardT); skate?.dispose();
     V3.setGame(null); X.flash(null, 0); X.lowTrees(false); if (TOUCH) { leaveFull(); if (vpMeta) vpMeta.content = vpWas; X.chunks(null); canvas.style.touchAction = touchWas; } X.clip(saved.near, saved.far);
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
     scene.remove(signGroup);
