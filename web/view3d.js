@@ -9,6 +9,7 @@ import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
 import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
+import { buildCathedral, isCathedral } from "./cathedral.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -284,6 +285,8 @@ export async function create(container, opts) {
   const edgeMat = new LineMaterial({ color: C.abyss, linewidth: 1.5, transparent: false });
   const lite = {};                         // drawn model parts, kept for crop()
   let cropFog = null;
+  // the outline of Saint-Pierre is kept in BL (walking, roofAt) but not drawn: cathedral.js draws it in detail
+  const BLd = LITE ? BL.filter(b => !isCathedral(b)) : [];
   if (LITE) {
     function prisms(list, color, simple) {   // simple: one straight base edge per wall (the game's cut copy)        // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry
       const P = [], L = [];
@@ -323,7 +326,17 @@ export async function create(container, opts) {
       return { m, e };
     }
     lite.prisms = prisms;
-    lite.full = [prisms(BL, new THREE.Color(...CLS[1])), prisms(BR, new THREE.Color(...CLS[4]))];
+    lite.full = [prisms(BLd, new THREE.Color(...CLS[1])), prisms(BR, new THREE.Color(...CLS[4]))];
+    // Saint-Pierre cathedral (cathedral.js): drawn in detail instead of its extruded outline, in every mode
+    if (BLd.length < BL.length) {
+      const cat = buildCathedral();
+      const m = new THREE.Mesh(cat.geometry, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
+      const eg = new LineSegmentsGeometry(); eg.setPositions(cat.edges);
+      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+      lite.cathedral = { m, e };
+    }
     // ------------------------------------------------------------ trees (tools/trees.py -> forest.json)
     // Cantonal inventory trees (species, height, crown) + LiDAR crowns where the inventory has none. Per tree: a
     // trunk, and a crown of its family: round (most broadleaves, pines, yews; columns are narrow rounds) or a
@@ -893,7 +906,7 @@ export async function create(container, opts) {
       debug(name, on) {
         if (name === "ink") dbg.ink = on;
         if (name === "shadows") { renderer.shadowMap.autoUpdate = on; if (on) renderer.shadowMap.needsUpdate = true; }
-        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || [])]) p.e.visible = on && p.m.visible;
+        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || []), ...(lite.cathedral ? [lite.cathedral] : [])]) p.e.visible = on && p.m.visible;
         if (name === "trees" && lite.forest) lite.forest.group.visible = on;
         if (name === "msaa") { rt.samples = on ? 4 : 0; rt.dispose(); }
         if (name === "pixels") { renderer.setPixelRatio(on ? 1 : 0.5); resize(); }
@@ -908,7 +921,7 @@ export async function create(container, opts) {
         for (const t of tiles) t.m.visible = !on || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
         if (!LITE) return;
         const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 8) if (Math.hypot(o[k] - c.cx, o[k + 1] - c.cz) < c.radius) return true; return false; };
-        if (on && !lite.cut) lite.cut = [lite.prisms(BL.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]), true)];
+        if (on && !lite.cut) lite.cut = [lite.prisms(BLd.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]), true)];
         for (const p of lite.full) p.m.visible = p.e.visible = !on;
         for (const p of lite.cut || []) p.m.visible = p.e.visible = on;
         lite.forest.crop(c);
@@ -930,7 +943,7 @@ export async function create(container, opts) {
         if (!LITE) return;
         if (c && !lite.chunks) {
           const S = 250, groups = new Map(), key = (x, z) => `${Math.floor(x / S)},${Math.floor(z / S)}`;
-          for (const [list, ci] of [[BL, 1], [BR, 4]]) for (const b of list) {
+          for (const [list, ci] of [[BLd, 1], [BR, 4]]) for (const b of list) {
             const k = key(b[2][0][0], b[2][0][1]) + ":" + ci; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b);
           }
           lite.chunks = [...groups].map(([k, list]) => {
