@@ -50,6 +50,8 @@ export function startShooter(V3, app) {
   const X = V3.gameCtx(), { THREE, scene, camera, controls, canvas } = X;
   const stage = app.stage;
   const groundAt = X.groundAt;
+  // phone / tablet: thumb controls, a lighter city (chunks near you), fewer villains. ?touch forces it on a desktop
+  const TOUCH = matchMedia("(pointer: coarse)").matches || /[?&]touch\b/.test(location.search);
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -553,7 +555,7 @@ export function startShooter(V3, app) {
 
   // ================================================================ overlay (small DOM pieces, nothing full screen)
   const el = document.createElement("div");
-  el.id = "shooter"; el.className = "santa shoot";
+  el.id = "shooter"; el.className = `santa shoot${TOUCH ? " touch" : ""}`;
   el.innerHTML = `
     <div class="sbar">
       <div class="scol"><span class="slab">SCORE</span><b class="sscore">000000</b></div>
@@ -568,7 +570,10 @@ export function startShooter(V3, app) {
     <div class="sperf" hidden></div>
     <div class="sbanner" hidden></div>
     <div class="spops"></div>
-    <div class="scard hud"></div>`;
+    <div class="scard hud"></div>
+    ${TOUCH ? `<div class="sstick" hidden><i></i></div>
+    <button class="sbtn stouch sfire" type="button">FEU</button><button class="sbtn stouch sswap" type="button">ARME</button>
+    <button class="sbtn stouch spause" type="button">II</button>` : ""}`;
   stage.appendChild(el);
   document.body.classList.add("santa-on");
   const q = s => el.querySelector(s);
@@ -580,6 +585,19 @@ export function startShooter(V3, app) {
     if (master) master.gain.value = muted ? 0 : 0.5;
   });
   q(".squit").addEventListener("click", e => { e.stopPropagation(); stop(); });
+  const touchWas = canvas.style.touchAction;
+  if (TOUCH) canvas.style.touchAction = "none";
+  if (TOUCH) {
+    const fire = q(".sfire"), swap = q(".sswap"), hold = { t: 0, menu: false };
+    fire.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); audio(); if (mode === "play") { firing = true; shoot(0); } });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave"]) fire.addEventListener(ev, () => { firing = false; });
+    swap.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); hold.menu = false; clearTimeout(hold.t); hold.t = setTimeout(() => { hold.menu = true; if (mode === "play") openMenu(); }, 450); });
+    swap.addEventListener("pointerup", e => {
+      e.stopPropagation(); clearTimeout(hold.t); if (hold.menu || mode !== "play") return;
+      const order = ORDER.filter(w => have[w]); setWeapon(order[(order.indexOf(weapon) + 1) % order.length]);
+    });
+    q(".spause").addEventListener("click", e => { e.stopPropagation(); if (mode === "play") pause(); });
+  }
   let faceT = 0;
   function card(html, buttons) {
     const c = q(".scard");
@@ -596,6 +614,7 @@ export function startShooter(V3, app) {
     else if (b.dataset.a === "resume") resume();
     else if (b.dataset.a.startsWith("w:")) pickWeapon(b.dataset.a.slice(2));
     else if (b.dataset.a === "close") closeMenu();
+    else if (b.dataset.a === "mute") { muted = !muted; localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); muteLabel(); if (master) master.gain.value = muted ? 0 : 0.5; b.textContent = muted ? "SOUND OFF" : "SOUND ON"; }
     else if (b.dataset.a === "quit") stop();
   });
   let toastT = 0;
@@ -1025,13 +1044,60 @@ export function startShooter(V3, app) {
   // ---------------------------------------------------------------- input
   let locked = false;
   const look = (dx, dy, k) => { yaw += dx * k; pitch = clamp(pitch - dy * k, -1.35, 1.35); };
-  const onMove = e => { if (mode === "play" && locked) look(e.movementX, e.movementY, 0.0022); };
+  const onMove = e => { if (TOUCH || e.pointerType === "touch") return touchMove(e); if (mode === "play" && locked) look(e.movementX, e.movementY, 0.0022); };
   const onDown = e => {
+    if (TOUCH || e.pointerType === "touch") return touchDown(e);
     if (mode !== "play") return;
-    if (!locked) { canvas.requestPointerLock?.(); return; }
+    if (!locked) { if (!TOUCH) canvas.requestPointerLock?.(); return; }
     if (e.button === 0) { firing = true; shoot(0); }
   };
-  const onUp = e => { if (e.button === 0) firing = false; };
+  const onUp = e => { if (TOUCH || e.pointerType === "touch") return touchUp(e); if (e.button === 0) firing = false; };
+  // ---- thumbs: a stick appears where the left thumb lands; the right thumb drags the view
+  const stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, lookT = { id: null, x: 0, y: 0 }, stickEl = q(".sstick");
+  let looking = 0;
+  function touchDown(e) {
+    if (mode !== "play") return;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x < r.width * 0.42 && stick.id === null) {
+      Object.assign(stick, { id: e.pointerId, x0: x, y0: y, x: 0, y: 0 });
+      stickEl.hidden = false; stickEl.style.transform = `translate(${x}px, ${y}px)`; stickEl.firstChild.style.transform = "";
+    } else if (lookT.id === null) Object.assign(lookT, { id: e.pointerId, x: e.clientX, y: e.clientY });
+  }
+  function touchMove(e) {
+    if (e.pointerId === stick.id) {
+      const r = canvas.getBoundingClientRect(), R0 = 56;
+      let dx = e.clientX - r.left - stick.x0, dy = e.clientY - r.top - stick.y0; const L = Math.hypot(dx, dy);
+      if (L > R0) { dx *= R0 / L; dy *= R0 / L; }
+      stick.x = dx / R0; stick.y = dy / R0; stickEl.firstChild.style.transform = `translate(${dx}px, ${dy}px)`;
+    } else if (e.pointerId === lookT.id && mode === "play") {
+      const k = 0.0065 * assistSlow;
+      look(e.clientX - lookT.x, e.clientY - lookT.y, k);
+      lookT.x = e.clientX; lookT.y = e.clientY; looking = 0.25;
+    }
+  }
+  function touchUp(e) {
+    if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stickEl.hidden = true; }
+    if (e.pointerId === lookT.id) lookT.id = null;
+  }
+  // ---- light aim assist: near a villain the view slows down and is drawn gently onto it
+  let assistSlow = 1;
+  const aTmp = new THREE.Vector3();
+  function aimAssist(dt) {
+    assistSlow = 1;
+    if (!TOUCH || mode !== "play" || !(looking > 0 || firing)) return;
+    camera.getWorldDirection(fwd);
+    let best = null, bestA = 0.07;            // ~4 degrees
+    for (const e of enemies) {
+      if (!e.see) continue;
+      aTmp.set(e.x - pl.x, e.y + 1.2 - pl.y, e.z - pl.z); const d = aTmp.length(); if (d > 90) continue;
+      const a = aTmp.angleTo(fwd); if (a < bestA) { bestA = a; best = aTmp.clone(); }
+    }
+    if (!best) return;
+    assistSlow = 0.5;
+    const ty = Math.atan2(best.x, -best.z), tp = Math.atan2(best.y, Math.hypot(best.x, best.z));
+    let dy = Math.atan2(Math.sin(ty - yaw), Math.cos(ty - yaw)), dp = tp - pitch, k = Math.min(1, dt * 3);
+    yaw += dy * k; pitch += dp * k;
+  }
   const onLock = () => {
     const was = locked; locked = document.pointerLockElement === canvas;
     if (was && !locked && mode === "play" && !menuOpening) pause();
@@ -1063,13 +1129,12 @@ export function startShooter(V3, app) {
   addEventListener("keydown", onKey); addEventListener("keyup", onKey); addEventListener("blur", onBlur);
 
   // ---------------------------------------------------------------- flow
-  const coarse = matchMedia("(pointer: coarse)").matches;
   function intro() {
     mode = "intro";
     card(`<h3 class="sjump">GENEVE LIBRE!</h3><canvas class="sface" width="376" height="134"></canvas>
-      <p class="shelp">SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-7 OU TAB: ARMES<br>
+      <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
+        : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-7 OU TAB: ARMES"}<br>
       BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE...</p>
-      ${coarse ? `<p class="shelp">CLAVIER + SOURIS NECESSAIRES (VERSION ORDI)</p>` : ""}
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
     loadUI();
@@ -1087,7 +1152,7 @@ export function startShooter(V3, app) {
     const n = Math.round(shown * LOAD_BLOCKS);
     bl.forEach((b, k) => b.classList.toggle("on", k < n));
     const go = c.querySelector('[data-a="play"]'); if (go) go.disabled = !ready;
-    if (ready) c.querySelector(".sload").innerHTML = `<p class="sinvite">▶ PRESS SPACE</p>`;
+    if (ready) c.querySelector(".sload").innerHTML = `<p class="sinvite">▶ ${TOUCH ? "TOUCHE START" : "PRESS SPACE"}</p>`;
   }
   // weapon menu (Tab or Q): pauses the game, pick with a click or a number
   let menuOpening = false;
@@ -1102,7 +1167,7 @@ export function startShooter(V3, app) {
     c.hidden = false;
   }
   function pickWeapon(w) { if (!have[w]) return; setWeapon(w); closeMenu(); }
-  function closeMenu() { if (mode !== "menu") return; q(".scard").hidden = true; mode = "play"; last = 0; canvas.requestPointerLock?.(); }
+  function closeMenu() { if (mode !== "menu") return; q(".scard").hidden = true; mode = "play"; last = 0; if (!TOUCH) canvas.requestPointerLock?.(); }
   // all four melee weapons found: a flashing 8-bit trophy
   let awardT = 0;
   function award() {
@@ -1130,15 +1195,16 @@ export function startShooter(V3, app) {
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = 0; swingT = 0;
     restT = 1.2; hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
-    canvas.requestPointerLock?.();
+    if (!TOUCH) canvas.requestPointerLock?.();
   }
   function pause() {
     if (mode !== "play") return;
     mode = "pause"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
-    card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · NIVEAU ${Math.max(1, wave)}</p>`, [["RESUME", "resume", "on"], ["QUIT", "quit"]]);
+    card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · NIVEAU ${Math.max(1, wave)}</p>`,
+      [["RESUME", "resume", "on"], ...(TOUCH ? [[muted ? "SOUND OFF" : "SOUND ON", "mute"]] : []), ["QUIT", "quit"]]);
   }
-  function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; canvas.requestPointerLock?.(); }
+  function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; if (!TOUCH) canvas.requestPointerLock?.(); }
   function over() {
     mode = "over"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); flash(0xff2a1a, 0.5);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
@@ -1155,6 +1221,7 @@ export function startShooter(V3, app) {
     mugs.count = 1; mugs.setMatrixAt(0, M); mugs.instanceMatrix.needsUpdate = true;
     emit(at.x, at.y, at.z, 0, 0, 0, 0xffffff, 0.01); stepParticles(0);
     flashMesh.visible = true; flashMesh.position.copy(at);
+    if (TOUCH) X.chunks({ cx: pl.x, cz: pl.z, radius: 520 });
     X.dirty(); X.warm();
     for (const K of Object.values(kinds)) { K.body.count = K.legs.count = 0; }
     mugs.count = 0; flashMesh.visible = false;
@@ -1165,7 +1232,7 @@ export function startShooter(V3, app) {
   const aim = () => qAim.setFromEuler(eul.set(pitch, -yaw, 0, "YXZ"));
   const saved = { cam: V3.getCam(), fov: camera.fov, near: camera.near, far: camera.far, fog: [scene.fog.near, scene.fog.far] };
   X.clip(0.2, saved.far); X.lowTrees(true);
-  scene.fog.near = FOG[0]; scene.fog.far = FOG[1];
+  scene.fog.near = TOUCH ? 140 : FOG[0]; scene.fog.far = TOUCH ? 500 : FOG[1];
   flyIn = { t0: performance.now(), p0: camera.position.clone(), q0: camera.quaternion.clone() };
   camera.fov = 70; camera.updateProjectionMatrix();
   intro();
@@ -1181,23 +1248,27 @@ export function startShooter(V3, app) {
     }
   }
   const start3 = () => new THREE.Vector3(pl.x, pl.y, pl.z);
+  let chunkT = 0;
   function walkPlayer(dt) {
-    const f = (KEYS.has("KeyW") ? 1 : 0) - (KEYS.has("KeyS") ? 1 : 0);
+    const f = (KEYS.has("KeyW") ? 1 : 0) - (KEYS.has("KeyS") ? 1 : 0) - (stick.id !== null ? stick.y : 0);
     pitch = clamp(pitch + ((KEYS.has("ArrowUp") ? 1 : 0) - (KEYS.has("ArrowDown") ? 1 : 0)) * 1.3 * dt, -1.35, 1.35);   // arrows tilt and turn, like the 3D view
-    const s = (KEYS.has("KeyD") ? 1 : 0) - (KEYS.has("KeyA") ? 1 : 0);
+    const s = (KEYS.has("KeyD") ? 1 : 0) - (KEYS.has("KeyA") ? 1 : 0) + (stick.id !== null ? stick.x : 0);
     yaw += ((KEYS.has("ArrowRight") ? 1 : 0) - (KEYS.has("ArrowLeft") ? 1 : 0)) * 2.2 * dt;
     let mx = Math.sin(yaw) * f + Math.cos(yaw) * s, mz = -Math.cos(yaw) * f + Math.sin(yaw) * s;
     const L = Math.hypot(mx, mz);
     pl.moving = L > 0 ? 1 : 0;
     if (!L) return;
-    const v = (KEYS.run ? RUN : WALK) * dt / L; mx *= v; mz *= v;
+    const run = KEYS.run || Math.hypot(stick.x, stick.y) > 0.92, v = (run ? RUN : WALK) * dt * Math.min(1, L) / L; mx *= v; mz *= v;
     const ok = (x, z) => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (!free(x + Math.cos(a) * BODY_R, z + Math.sin(a) * BODY_R)) return false; } return true; };
     if (ok(pl.x + mx, pl.z + mz)) { pl.x += mx; pl.z += mz; }
     else if (ok(pl.x + mx, pl.z)) pl.x += mx;
     else if (ok(pl.x, pl.z + mz)) pl.z += mz;
     pl.bob += Math.hypot(mx, mz) * 1.9;
   }
+  function portrait() { return TOUCH && innerHeight > innerWidth; }
   function tick(now) {
+    el.classList.toggle("portrait", portrait());
+    if (portrait() && mode === "play") pause();
     const raw = last ? (now - last) / 1000 : 0;
     const dt = Math.max(0, Math.min(0.05, raw)); last = now;
     perfTick(now, raw);
@@ -1207,6 +1278,8 @@ export function startShooter(V3, app) {
       loadUI();
     }
     const live = mode === "play" ? dt : 0;
+    looking = Math.max(0, looking - dt); aimAssist(live);
+    if (TOUCH && (chunkT -= dt) <= 0 && !flyIn) { chunkT = 0.5; X.chunks({ cx: pl.x, cz: pl.z, radius: 520 }); }
     if (live) {
       walkPlayer(live);
       coolT -= live;
@@ -1239,7 +1312,7 @@ export function startShooter(V3, app) {
       playT += dt;
       const lvl = 1 + Math.floor(kills / 8);
       if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? "LE CHEF ROMPT LES RANGS!" : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
-      const want = Math.min(22, 5 + Math.floor(kills / 4) + Math.floor(playT / 45));
+      const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45));
       if (enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
@@ -1272,6 +1345,7 @@ export function startShooter(V3, app) {
     if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
   }
   V3.setGame(tick);
+  if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
     setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs };
 
@@ -1285,7 +1359,7 @@ export function startShooter(V3, app) {
     document.removeEventListener("pointerlockchange", onLock);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("blur", onBlur);
     clearTimeout(toastT); clearInterval(faceT); hoseOn(false); sawOn(false); clearTimeout(awardT);
-    V3.setGame(null); X.flash(null, 0); X.lowTrees(false); X.clip(saved.near, saved.far);
+    V3.setGame(null); X.flash(null, 0); X.lowTrees(false); if (TOUCH) { X.chunks(null); canvas.style.touchAction = touchWas; } X.clip(saved.near, saved.far);
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
     scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }

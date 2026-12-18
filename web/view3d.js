@@ -796,6 +796,27 @@ export async function create(container, opts) {
         camera.near = near; camera.far = far; camera.updateProjectionMatrix();
         inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);
       },
+      // phone: the city in 250 m chunks (built once), only those near the player drawn; chunks(null) gives the
+      // whole merged city back. Turning or walking never rebuilds anything, it only shows/hides chunks.
+      chunks(c) {
+        if (!LITE) return;
+        if (c && !lite.chunks) {
+          const S = 250, groups = new Map(), key = (x, z) => `${Math.floor(x / S)},${Math.floor(z / S)}`;
+          for (const [list, ci] of [[BL, 1], [BR, 4]]) for (const b of list) {
+            const k = key(b[2][0][0], b[2][0][1]) + ":" + ci; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b);
+          }
+          lite.chunks = [...groups].map(([k, list]) => {
+            const [i, j] = k.split(":")[0].split(",").map(Number), ci = +k.split(":")[1];
+            return { cx: (i + 0.5) * S, cz: (j + 0.5) * S, p: lite.prisms(list, new THREE.Color(...CLS[ci]), true) };
+          });
+        }
+        if (lite.chunks) for (const ch of lite.chunks) ch.p.m.visible = ch.p.e.visible = !!c && Math.hypot(ch.cx - c.cx, ch.cz - c.cz) < c.radius + 180;
+        for (const p of lite.full) p.m.visible = p.e.visible = !c;
+        const tileR = TILE * R * 0.71;
+        for (const t of tiles) t.m.visible = !c || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
+        layersDirty = true;
+      },
+      shadowSize(n) { if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
       // low-poly tree crowns (street level: trees were 60 % of the triangles)
       lowTrees(on) { if (lite.tm && lite.crownLow) { lite.tm.geometry = on ? lite.crownLow : lite.crown; } },
       // whole-screen colour flash, done in the ink pass (a CSS overlay over the canvas costs frames)

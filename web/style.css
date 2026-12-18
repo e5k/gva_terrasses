@@ -248,3 +248,26 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .smenu .sbtn.on span,.santa .smenu .sbtn:hover span{color:#031f29}
 .santa .sbanner.award .strophy{width:96px;height:96px;image-rendering:pixelated;animation:sblink .3s steps(1) infinite}
 .santa .sbanner.award b{animation:scolor .3s steps(1) infinite}
+/* street shooter on a phone: thumb stick, fire / weapon / pause buttons, smaller minimap */
+.santa.shoot.touch .smap{width:96px;height:96px;right:12px;top:12px}
+.santa.shoot.touch .sbtnbar{display:none}
+.santa.shoot.touch .sbar{top:8px;gap:24px}
+.santa.shoot.touch .sbar .scol b{font-size:14px}
+.santa.shoot.touch .shealth{left:auto;right:150px;bottom:14px}
+.santa.shoot.touch .shealth .sblocks i{width:10px;height:10px}
+.santa.shoot.touch .sweap{bottom:10px}
+.santa.shoot.touch .sweap .sslots{display:none}
+.santa .stouch{position:absolute;touch-action:none;user-select:none;-webkit-user-select:none;font-size:12px}
+.santa .sfire{right:18px;bottom:22px;width:96px;height:96px;font-size:14px;background:#b84e25cc;color:var(--cream)}
+.santa .sswap{right:30px;bottom:142px;width:72px;height:44px}
+.santa .spause{left:12px;top:12px;width:44px;height:40px}
+.santa .sstick{position:absolute;left:-60px;top:-60px;width:120px;height:120px;border-radius:50%;
+  box-shadow:inset 0 0 0 4px #edb95799;pointer-events:none}
+.santa .sstick i{position:absolute;left:36px;top:36px;width:48px;height:48px;background:#edb957aa}
+.santa.shoot.touch canvas{touch-action:none}
+.santa.portrait .scard{display:none}
+.santa.portrait::before{content:"TOURNE TON TELEPHONE";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  font:14px/1.6 var(--px);color:var(--amber);background:#031f29;padding:18px;text-align:center;pointer-events:auto;z-index:5}
+@media (max-height:500px){.santa .scard{max-height:calc(100dvh - 16px);overflow:auto;padding:14px 18px 12px;width:min(620px,70%)}
+.santa .scard h3{font-size:22px;margin-bottom:8px}.santa .scard p{font-size:9px;margin-bottom:8px}
+.santa .scard canvas{max-height:64px;width:auto}}
