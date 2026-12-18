@@ -691,10 +691,27 @@ export function startShooter(V3, app) {
   const enemies = [];
   const mugCool = new Map(); let shownMugs = [], mugT = 0, flowT = 0, mapT = 0;
   const T3 = X.terraces.map((t, i) => ({ i, x: t.c[0], z: t.c[1] })).filter(t => reachAt(t.x, t.z));
-  {   // start: in front of Cornavin station
-    const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z;
-    pl.y = surfaceAt(x, z) + EYE; yaw = START_YAW;
+  // start at the app's "Départ" pin (app.start = [lon, lat]) when it sits on a street in the city,
+  // facing the longest open view; otherwise in front of Cornavin station, looking down the rue du Mont-Blanc
+  function startSpot() {
+    if (app.start) {
+      const [px, pz] = X.lv95ToScene(...toLV95(...app.start));
+      if (px >= 0 && pz >= 0 && px < SX && pz < SZ) {
+        const [x, z] = nearestReach(Math.round(px), Math.round(pz));
+        if (Math.hypot(x - px, z - pz) < 60) {
+          const y = surfaceAt(x, z) + EYE; let by = 0, bd = -1;
+          for (let k = 0; k < 24; k++) {
+            const a = k / 24 * 2 * Math.PI, d = wallHit({ x, y, z }, { x: Math.sin(a), y: 0, z: -Math.cos(a) }, 150);
+            if (d > bd) { bd = d; by = a; }
+          }
+          return [x, z, by];
+        }
+      }
+    }
+    const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); return [x, z, START_YAW];
   }
+  function toStart() { const [x, z, a] = startSpot(); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; }
+  toStart();
   hideMelee();
   const best0 = best();
 
@@ -1203,7 +1220,7 @@ export function startShooter(V3, app) {
     goFull(); audio(); ac?.resume?.(); document.activeElement?.blur?.();
     q(".scard").hidden = true; clearInterval(faceT);
     if (mode === "over") {              // back to the start, weapons hidden again
-      const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = START_YAW; pitch = 0;
+      toStart();
       for (const c of cacheMeshes) if (!spotList.includes(c)) { c.taken = false; c.m.visible = true; }
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
     }

@@ -538,7 +538,7 @@ async function load3d() {
 
 // drawn <-> LiDAR without reloading the page: date, time, filters, origin, selection and camera all stay
 async function switchModel() {
-  const cam = V3?.getCam(), drag = $("drag3d").dataset.mode;
+  const cam = V3?.getCam();
   FULL3D = !FULL3D; modelLabel();
   const u = new URL(location.href);
   FULL3D ? u.searchParams.set("style", "lidar") : u.searchParams.delete("style");
@@ -546,10 +546,10 @@ async function switchModel() {
   const old = V3; V3 = window.__v3 = null; old?.dispose(); closePopups();
   if (!(await load3d())) return;
   if (cam) V3.setCam(cam);
-  if (drag === "rotate") V3.setDrag("rotate");
   if (VIEW === "3d") { V3.start(); syncHud(); if (S.sel >= 0) select(S.sel, true); }   // true: don't fly the camera
 }
 function modelLabel() {
+  if (!$("model3d")) return;   // the HUD button is gone (Seb); ?style=lidar still loads the LiDAR mesh
   $("model3d").textContent = FULL3D ? "◇ Vue dessinée" : "▦ Relief LiDAR";
   $("model3d").title = FULL3D ? "Revenir au modèle dessiné (≈ 4 Mo)" : "Charger le relief LiDAR détaillé (≈ 37 Mo)";
 }
@@ -633,15 +633,8 @@ function bind3d() {
     sc.addEventListener("pointermove", e => { if (on) { e.preventDefault(); move(e); } });
     for (const t of ["pointerup", "pointercancel"]) sc.addEventListener(t, () => { if (on) { on = false; routeTimes(); } });
   }
-  $("drag3d").addEventListener("click", () => {
-    const rot = $("drag3d").dataset.mode !== "rotate";
-    $("drag3d").dataset.mode = rot ? "rotate" : "pan";
-    $("drag3d").textContent = rot ? "⟲ Pivoter" : "✥ Déplacer";
-    $("drag3d").title = rot ? "Glisser = pivoter (clic droit = déplacer) · Clavier : WASD déplacer, ← → pivoter, ↑ ↓ incliner" : "Glisser = déplacer (clic droit = pivoter) · Clavier : WASD déplacer, ← → pivoter, ↑ ↓ incliner";
-    V3?.setDrag(rot ? "rotate" : "pan");
-  });
+
   modelLabel();
-  $("model3d").addEventListener("click", switchModel);
   // Père Noël mini-game (santa.js): button in December only, ?mode=santa opens it any day
   const santaURL = new URLSearchParams(location.search).get("mode") === "santa";
   $("santa3d").hidden = !(santaURL || new Date().getMonth() === 11);
@@ -697,6 +690,7 @@ async function openShooter() {
   const { startShooter } = await import("./shooter.js");
   SANTA = startShooter(V3, {
     stage: $("stage"),
+    start: S.origin ? [S.origin.lon, S.origin.lat] : null,   // start at the "Départ" pin (GPS position once located)
     onExit() { SANTA = null; V3?.setTime(minute); syncHud(); if (S.sel >= 0) V3?.select(S.sel); },
   });
 }
