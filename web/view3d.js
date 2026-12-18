@@ -900,6 +900,7 @@ export async function create(container, opts) {
     },
     gameCtx: () => ({
       THREE, scene, camera, controls, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
+      sky, clock: () => ({ date: st.date, minute: st.minute }),   // night sky + HUD date/time (stargazing)
       dirty() { layersDirty = true; },
       info: () => renderer.info.render, pixelRatio: () => renderer.getPixelRatio(), cpu: () => cpu,
       // benchmark switches: ink (outline pass + its MSAA target), shadows, edges (fat building lines), trees

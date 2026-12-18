@@ -65,10 +65,11 @@ function canvasTex(w, h, draw) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function labelTex(text) {               // mono kicker, like the app's credits
+function labelTex(text, colour = "rgba(245,233,207,0.85)", centre = false) {   // mono kicker, like the app's credits
   return canvasTex(256, 48, g => {
     g.font = "600 22px ui-monospace, SFMono-Regular, Menlo, monospace"; g.textBaseline = "middle";
-    g.fillStyle = "rgba(245,233,207,0.85)"; g.fillText(text.toUpperCase().split("").join("\u200a"), 4, 24);
+    g.fillStyle = colour; if (centre) g.textAlign = "center";
+    g.fillText(text.toUpperCase().split("").join("\u200a"), centre ? 128 : 4, 24, 248);
   });
 }
 
@@ -136,6 +137,48 @@ export function createSky({ scene, lat, lon, height = 380 }) {
   const moonTex = new THREE.CanvasTexture(moonCan); moonTex.colorSpace = THREE.SRGBColorSpace;
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex, fog: false, depthWrite: false, transparent: true }));
   moon.visible = false; moon.renderOrder = -1; scene.add(moon);
+  // constellation figures and names (stargazing at Parc Trembley): loaded on first use, drawn in the stars' frame
+  const fig = { lines: null, names: [], on: false, alpha: 0, loading: null };
+  const figMat = new THREE.ShaderMaterial({
+    uniforms: { uAlpha: { value: 0 }, uDip: { value: 0 }, uCol: { value: new THREE.Color(0x8fb3c2) } },
+    vertexShader: `
+      uniform float uDip; varying float vH;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec3 dir = normalize(wp.xyz - cameraPosition);
+        vH = dir.y;
+        float e = asin(clamp(dir.y, -1.0, 1.0)), e2 = e - uDip * (1.0 - e / 1.5708);
+        vec2 hz = normalize(dir.xz + 1e-6);
+        wp.xyz = cameraPosition + vec3(hz.x * cos(e2), sin(e2), hz.y * cos(e2)) * ${SKY_D * 0.965}.0;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform float uAlpha; uniform vec3 uCol; varying float vH;
+      void main() {
+        float a = uAlpha * 0.55 * smoothstep(0.0, 0.06, vH);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uCol, a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, fog: false,
+  });
+  function loadFigures() {
+    fig.loading ??= fetch("data/sky/constellations.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(C => {
+      const eq = (ra, de) => { ra *= D2R; de *= D2R; return [Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)]; };
+      const pos = [];
+      for (const pl of C.lines) for (let k = 0; k + 3 < pl.length; k += 2) pos.push(...eq(pl[k], pl[k + 1]), ...eq(pl[k + 2], pl[k + 3]));
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      fig.lines = new THREE.LineSegments(g, figMat);
+      fig.lines.matrixAutoUpdate = false; fig.lines.frustumCulled = false; fig.lines.renderOrder = -3; fig.lines.visible = false;
+      scene.add(fig.lines);
+      fig.names = C.names.map(([ra, de, name, rank]) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(name, "rgba(143,179,194,0.95)", true), sizeAttenuation: false, depthWrite: false, fog: false, transparent: true }));
+        s.center.set(0.5, 0.5); s.scale.set(0.18, 0.034, 1); s.renderOrder = -1; s.visible = false;
+        s.userData = { eq: new THREE.Vector3(...eq(ra, de)), rank }; scene.add(s); return s;
+      });
+    }).catch(e => console.warn("sky: constellations", e));
+    return fig.loading;
+  }
   let drawnFrac = -1, shownLabel = -1;
   const pv = new THREE.Vector3();
   /** click at (px, py) in canvas pixels: shows the name of the planet under it (or hides it); true if one was hit */
@@ -198,8 +241,9 @@ export function createSky({ scene, lat, lon, height = 380 }) {
 
   const tmp = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), tan = new THREE.Vector3();
   /** per frame: keep the sky centred on the camera, turn the moon's lit side to the sun. */
-  const lp = PLANETS.map(() => new THREE.Vector3()), lm = new THREE.Vector3(), ls = new THREE.Vector3();
+  const lp = PLANETS.map(() => new THREE.Vector3()), lm = new THREE.Vector3(), ls = new THREE.Vector3(), nv = new THREE.Vector3();
   function frame(camera, dip, sunDir, now, pxRatio) {
+    st.dip = dip;
     PLANETS.forEach((_, i) => lower(st.pDir[i], dip, lp[i]));
     const c = camera.position;
     stars.matrix.makeTranslation(c.x, c.y, c.z).multiply(tmp.makeScale(R_STARS, R_STARS, R_STARS)).multiply(rot);
@@ -207,6 +251,19 @@ export function createSky({ scene, lat, lon, height = 380 }) {
     planets.matrix.makeTranslation(c.x, c.y, c.z).multiply(tmp.makeScale(R_STARS * 0.98, R_STARS * 0.98, R_STARS * 0.98));
     planets.matrixWorld.copy(planets.matrix);
     for (const m of [stars.material, pMat]) { m.uniforms.uTime.value = now / 1000; m.uniforms.uPx.value = pxRatio; m.uniforms.uDip.value = dip; }
+    if (fig.lines) {
+      fig.alpha += ((fig.on ? 1 : 0) * st.night - fig.alpha) * 0.12;
+      fig.lines.visible = fig.alpha > 0.01;
+      fig.lines.matrix.copy(stars.matrix); fig.lines.matrixWorld.copy(stars.matrix);
+      figMat.uniforms.uAlpha.value = fig.alpha; figMat.uniforms.uDip.value = dip;
+      for (const s of fig.names) {
+        nv.copy(s.userData.eq).applyMatrix4(rot);
+        s.visible = fig.lines.visible && nv.y > 0.05;
+        if (!s.visible) continue;
+        lower(nv, dip, nv); s.position.copy(nv).multiplyScalar(R_STARS * 0.96).add(c);
+        s.material.opacity = fig.alpha * (s.userData.rank === 1 ? 1 : 0.8);
+      }
+    }
     labels.forEach((s, i) => {
       s.visible = planets.visible && !!st.pVis[i] && i === shownLabel;
       if (s.visible) s.position.copy(lp[i]).multiplyScalar(R_STARS * 0.97).add(c);
@@ -229,7 +286,34 @@ export function createSky({ scene, lat, lon, height = 380 }) {
   return {
     ready: Promise.all([ready, loaded]),
     update, frame, moon, pick,
-    info: () => ({ moonEl: st.moonEl, moonFrac: st.frac, moonDir: st.moonDir, night: st.night }),
+    /** constellation figures and names on/off (loaded on first use) */
+    setFigures(on) { fig.on = on; if (on) loadFigures(); },
+    figures: () => fig.on,
+    /** what a telescope could point at: moon and planets above the horizon, unit directions in the scene frame
+     *  (not lowered), magnitude; Jupiter carries its four big moons as directions too */
+    bodies(utcMs) {
+      const out = [];
+      if (st.moonEl > 0) out.push({ name: "Lune", dir: st.moonDir.clone(), mag: -12 });
+      PLANETS.forEach(([b, fr], i) => {
+        if (!A || st.pDir[i].y <= 0) return;
+        const o = { name: fr, dir: st.pDir[i].clone(), mag: pMag[i] };
+        if (b === "Jupiter" && utcMs != null) {
+          // geocentric J2000 vectors (AU): Jupiter + each moon's offset, turned by the same rotation as the stars;
+          // the offsets are added to Jupiter's refracted direction
+          const d = new Date(utcMs), J = A.GeoVector("Jupiter", d, true), M = A.JupiterMoons(d);
+          const jv = new THREE.Vector3(J.x, J.y, J.z), jr = jv.length(), j0 = jv.clone().divideScalar(jr).applyMatrix4(rot);
+          o.moons = ["io", "europa", "ganymede", "callisto"].map((k, n) => {
+            const m = M[k], v = new THREE.Vector3(J.x + m.x, J.y + m.y, J.z + m.z).normalize().applyMatrix4(rot);
+            return { name: ["Io", "Europe", "Ganymède", "Callisto"][n], dir: v.sub(j0).add(o.dir).normalize() };
+          });
+        }
+        out.push(o);
+      });
+      return out;
+    },
+    info: () => ({ moonEl: st.moonEl, moonFrac: st.frac, moonDir: st.moonDir, night: st.night, dip: st.dip || 0 }),
+    /** J2000 right ascension / declination (deg) -> unit direction in the scene frame at the last update (not lowered) */
+    toScene(ra, de, out = new THREE.Vector3()) { ra *= D2R; de *= D2R; return out.set(Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)).applyMatrix4(rot); },
   };
 }
 
