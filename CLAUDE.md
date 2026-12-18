@@ -152,3 +152,21 @@ uint8 n_points x n_az), ~1 MB; meta.leafoff = [1120, 409]. app.js inflates it wi
 it counts as sun in filters/sort, but text says "(à travers les branches)" and bars are paler (COL.filt).
 On 18 Dec at 13:00, 108 -> 224 terraces sunny (116 filtered). Unvalidated on the ground; parasols/kiosks with rough
 tops could be misread as crowns.
+
+## Felt temperature (2026-12-18, branch bise-mode)
+Felt temperature (UTCI) for every terrace, a filter on it, plus a wind-driven Jet d'eau in 3D. Seb: no separate
+"bise mode", just compute it for all terraces and make it a filter.
+- `tools/bise.py` (numpy only, reads web/data/3d + 3dlite, ~25 s) writes `web/data/bise.json`: per terrace, the share of
+  the Genève-Cointrin 10 m wind it gets for 16 directions (upwind ray fan over the 1 m surface: obstacle of height h at
+  distance d shelters by min(1,h/8)·exp(−d/3h), trees at half height; open-water fetch raises it; streets along the wind ×1.15)
+  and the sky view factor. Median for bise (NE) ≈ 0.33, lakefront up to ~1. Rerun after a rebuild of the 3D data.
+- `web/bise.js` (no DOM, `node tests/test_bise.mjs`): UTCI polynomial (identical to pythermalcomfort), mean radiant
+  temperature with the SOLWEIG six-direction scheme (sun share from the sun table, DNI/diffuse from Open-Meteo or a
+  clear-sky fallback, sky view from bise.json), SMN CSV parser.
+- `app.js`: every list item shows "Ressenti X °C · vent local" at arrival (swatch colour by UTCI class), popup shows
+  sun / shade values (sun only through bare branches counts 60 %); slider "Température ressentie à l'arrivée ≥" (−15 = any) and sort "Ressenti le plus doux".
+  Map/3D dot colours stay sun/shade. Status line shows wind, air temp, RH and the source. Weather: MeteoSwiss SMN
+  VQHA80.csv (GVE, CORS ok, 10 min) when the time is within 30 min of now, else Open-Meteo hourly (best_match).
+  No data for the date → defaults (5 °C, 10 km/h).
+- `web/jet3d.js`: Jet d'eau as GPU points, closed-form flight with linear drag towards the wind (column k=0.03 vertical,
+  0.15 sideways; spray after a random break-up time, k 0.3–2), gusts from the birth time. 6000 points, 1600 on touch.

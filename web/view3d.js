@@ -8,6 +8,7 @@ import { LineSegmentsGeometry } from "./vendor/three/lines/LineSegmentsGeometry.
 import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
 import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
+import { createJet } from "./jet3d.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -595,6 +596,12 @@ export async function create(container, opts) {
   scene.add(sunDisc);
   // night sky: stars, moon with its phase, bright planets (sky3d.js); the moon also lights the scene at night
   const sky = createSky({ scene, lat: E.LAT, lon: E.LON });
+  // Jet d'eau (jet3d.js): wind-driven GPU particles at the end of the Jetée des Eaux-Vives
+  const jet = (() => {
+    const [jx, jz] = scenePos(6.15589, 46.20737);
+    if (jx < 0 || jz < 0 || jx > W * R || jz > H * R) return null;
+    return createJet({ scene, x: jx, z: jz, y: groundAt(jx, jz) + 1, mobile: matchMedia("(pointer: coarse)").matches });
+  })();
   sky.moon.scale.setScalar(SKY_D * 0.2);   // same size as the sun disc
   Promise.all([sky.ready, skyline.ready]).then(() => applySun());
   const MOONLIGHT = new THREE.Color(0xc7dcdc);
@@ -819,6 +826,7 @@ export async function create(container, opts) {
       stalkCol.set([SEL_COL.r, SEL_COL.g, SEL_COL.b, SEL_COL.r, SEL_COL.g, SEL_COL.b], st.sel * 6);
       stalkGeo.attributes.position.needsUpdate = stalkGeo.attributes.color.needsUpdate = true;
     }
+    jet?.frame(now, sunInfo.el, renderer.domElement.height);
     const c1 = performance.now();
     render();
     const c2 = performance.now();
@@ -845,6 +853,9 @@ export async function create(container, opts) {
     setDay(date, pct, closed) { st.date = date; lite.forest?.setDate(date); st.pct = pct; st.closed = closed; for (const x of T) x.state = ""; applySun(); },
     setTime(minute) { st.minute = minute; applySun(); },
     setFilter(ok, thr) { st.ok = ok; st.thr = thr; for (const x of T) x.state = ""; colourTerraces(); },
+    // wind for the Jet d'eau: km/h at 10 m, direction it comes from (°), gust km/h; on = false stops the jet
+    setWind(ws, wd, gust, on = true) { jet?.setWind(ws, wd, gust); jet?.setOn(on); },
+    jet,
     select(i) { st.sel = i; },
     setRoute,
     focus, screenOf,

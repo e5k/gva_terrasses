@@ -95,6 +95,8 @@
       <input type="range" id="maxT" min="5" max="60" step="5" value="20"></label>
     <label class="slider">Soleil restant à l'arrivée ≥ <b id="minSv">30 min</b>
       <input type="range" id="minS" min="0" max="240" step="15" value="30"></label>
+    <label class="slider">Température ressentie à l'arrivée ≥ <b id="minFv">peu importe</b>
+      <input type="range" id="minF" min="-15" max="20" step="1" value="-15"></label>
     <details>
       <summary>Plus de filtres</summary>
       <label class="slider">« Au soleil » = au moins <b id="thrv">50 %</b> de la terrasse éclairée
@@ -115,6 +117,7 @@
       <select id="sort" aria-label="Trier">
         <option value="sun">Plus de soleil</option>
         <option value="time">Plus proche</option>
+        <option value="felt">Ressenti le plus doux</option>
       </select>
     </div>
     <ol id="list"></ol>

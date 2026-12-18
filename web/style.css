@@ -278,3 +278,8 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa.shoot.touch .sswap{right:calc(30px + env(safe-area-inset-right))}
 .santa.shoot.touch .shealth{right:calc(150px + env(safe-area-inset-right))}
 .santa .sfs{color:var(--amber)}
+
+/* felt temperature */
+.felt i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;border:1px solid #f5e9cf60}
+.felt{font-size:13px;color:var(--muted)}.felt b{color:var(--ink)}
+.feltpop{margin:4px 0}
