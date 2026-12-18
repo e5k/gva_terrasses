@@ -170,3 +170,5 @@ Felt temperature (UTCI) for every terrace, a filter on it, plus a wind-driven Je
   No data for the date → defaults (5 °C, 10 km/h).
 - `web/jet3d.js`: Jet d'eau as GPU points, closed-form flight with linear drag towards the wind (column k=0.03 vertical,
   0.15 sideways; spray after a random break-up time, k 0.3–2), gusts from the birth time. 6000 points, 1600 on touch.
+  Wind shortens it (break-up time / (1 + W/12), column drag + 0.005·W, W m/s at plume height): top ≈ 140 m calm,
+  ≈ 105 m in a 40 km/h bise.

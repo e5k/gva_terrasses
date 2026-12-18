@@ -8,7 +8,7 @@
 // sideways, so the column leans ~25 m at the top in a 40 km/h bise) until they break up
 // at a random time, then become spray (k 0.3–2 /s) that the wind carries off and that falls slowly. Each particle
 // takes the wind at its birth time, with a gust term (two sines) and a little direction wobble, so the plume flutters
-// and bends in bise without any simulation state. Particles below the water line are not drawn.
+// and bends in bise without any simulation state. Wind also shortens the jet (earlier break-up, more drag on the column). Particles below the water line are not drawn.
 import * as THREE from "three";
 
 const V0 = 55.6, G = 9.81, LIFE = 16;
@@ -59,10 +59,14 @@ export function createJet({ scene, x, z, y, mobile = false }) {
         vec3 w = vec3(w2.x, 0.0, w2.y);
         float a = 6.2832 * fract(seed.w * 7.13), r = 0.012 + 0.02 * fract(seed.w * 3.7);
         vec3 p = vec3(0.0), v = vec3(r * cos(a), 1.0, r * sin(a)) * V0;
-        float t1 = min(age, seed.y);
-        fly(p, v, t1, vec3(KH, K1, KH), w);                          // compact column: leans in the wind
-        if (age > seed.y) fly(p, v, age - seed.y, vec3(seed.z), w);  // spray
-        float spray = step(seed.y, age);
+        // a crosswind loses the jet height: the column breaks up sooner and is slowed harder (the drag grows with
+        // the speed relative to the air), so in a 40 km/h bise it tops out near 100 m instead of 140 m
+        float W = length(w2);
+        float tbk = seed.y / (1.0 + W / 12.0);
+        float t1 = min(age, tbk);
+        fly(p, v, t1, vec3(KH, K1 + 0.005 * W, KH), w);              // compact column: leans in the wind
+        if (age > tbk) fly(p, v, age - tbk, vec3(seed.z), w);        // spray
+        float spray = step(tbk, age);
         vA = uOn * (p.y > 0.0 ? 1.0 : 0.0) * (1.0 - smoothstep(LIFE * 0.75, LIFE, age)) * (0.4 + 0.4 * (1.0 - spray));
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
