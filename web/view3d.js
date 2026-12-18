@@ -58,6 +58,9 @@ function tagTex(text, bg, fg) {            // label box with a pointer: [ LABEL 
   }, 320, 112);
 }
 
+// old trees.json (LiDAR crown peaks, [x, z, ground, h, r] each) in the forest.json layout of tools/trees.py
+const fromPeaks = t => { const o = []; for (let i = 0; i < t.length; i += 5) o.push(t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], Math.min(4, 0.3 * t[i + 3]), 0.2, 0); return o; };
+
 export async function create(container, opts) {
   const { onPick, onProgress } = opts;
   const DIR = opts.folder || "3d";
@@ -74,7 +77,7 @@ export async function create(container, opts) {
   const meta = await get("meta.json", "json");
   const LITE = meta.style === "lite";
   const [dsmBuf, clsBuf, T3, BL, BR, TR] = await Promise.all([get("dsm.bin"), get("cls.bin"), get("terraces3d.json", "json"),
-    ...(LITE ? [get("blocks.json", "json"), get("bridges.json", "json"), get("trees.json", "json")] : [])]);
+    ...(LITE ? [get("blocks.json", "json"), get("bridges.json", "json"), get("forest.json", "json").catch(() => get("trees.json", "json").then(fromPeaks))] : [])]);
   const Z = new Uint16Array(dsmBuf), CL = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
   const R = meta.res || 1;                 // metres per grid cell (1 m LiDAR surface, 4 m smooth ground in lite)
   const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
@@ -320,18 +323,130 @@ export async function create(container, opts) {
     }
     lite.prisms = prisms;
     lite.full = [prisms(BL, new THREE.Color(...CLS[1])), prisms(BR, new THREE.Color(...CLS[4]))];
-    // trees: one low-poly crown per canopy peak (instanced)
-    const n = TR.length / 5;
-    const crown = new THREE.IcosahedronGeometry(1, 1);
-    const tm = new THREE.InstancedMesh(crown, new THREE.MeshToonMaterial({ color: new THREE.Color(...CLS[2]), gradientMap: ramp, flatShading: true }), n);
-    const o = new THREE.Object3D();
-    for (let i = 0; i < n; i++) {
-      const [x, z, g0, h, r] = TR.slice(i * 5, i * 5 + 5), ch = Math.max(2, Math.min(h * 0.6, r * 2.4));
-      o.position.set(x, g0 + h - ch / 2, z); o.scale.set(r, ch / 2, r); o.rotation.y = i; o.updateMatrix();
-      tm.setMatrixAt(i, o.matrix);
+    // ------------------------------------------------------------ trees (tools/trees.py -> forest.json)
+    // Cantonal inventory trees (species, height, crown) + LiDAR crowns where the inventory has none. Per tree: a
+    // trunk, and a crown of its family: round (most broadleaves, pines, yews; columns are narrow rounds) or a
+    // two-tier cone (firs, spruces, cedars...). Deciduous trees turn amber in autumn and are bare in winter: a few
+    // branches (they cast thin shadows) under a faint ghost of the crown (no shadow), so the low sun goes through.
+    // Instanced per 500 m chunk: chunks far from the camera draw 20-triangle crowns, no trunks and no bare
+    // branches (only the ghost crown), and are frustum-culled as a whole.
+    function makeForest() {
+      const n = TR.length / 8, CH = 500, NC = Math.ceil(W * R / CH);
+      const unit = g => { g.computeBoundingBox(); const b = g.boundingBox; g.translate(0, -b.min.y, 0); g.scale(1, 1 / (b.max.y - b.min.y), 1); return g; };
+      const merge = gs => {                       // plain concat of non-indexed positions (flat shading)
+        const P = []; for (const g of gs) P.push(...(g.index ? g.toNonIndexed() : g).attributes.position.array);
+        const m = new THREE.BufferGeometry(); m.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); m.computeVertexNormals(); return m;
+      };
+      const cone = (r, h, y, seg) => new THREE.ConeGeometry(r, h, seg).translate(0, y + h / 2, 0);
+      const limb = (a, b, r) => {                 // thin 3-sided tube from a to b
+        const d = new THREE.Vector3().subVectors(b, a), g = new THREE.CylinderGeometry(r * 0.6, r, d.length(), 3, 1, true);
+        g.translate(0, d.length() / 2, 0);
+        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+        return g.translate(a.x, a.y, a.z);
+      };
+      const V = (x, y, z) => new THREE.Vector3(x, y, z);
+      const bare = [limb(V(0, -0.05, 0), V(0, 0.75, 0), 0.05)], bareLow = [bare[0]];
+      for (let k = 0; k < 5; k++) {
+        const a = k * 2.4 + 0.3, y0 = 0.02 + 0.12 * k, e = V(0.8 * Math.cos(a), 0.62 + 0.07 * k, 0.8 * Math.sin(a));
+        bare.push(limb(V(0, y0, 0), e, 0.035)); if (k < 4) bareLow.push(bare.at(-1));
+        const m = V(0.45 * Math.cos(a), (y0 + e.y) / 2 + 0.05, 0.45 * Math.sin(a));
+        bare.push(limb(m, V(0.75 * Math.cos(a + 0.7), 0.95, 0.75 * Math.sin(a + 0.7)), 0.02));
+      }
+      const G = {
+        round: [unit(new THREE.IcosahedronGeometry(1, 1)), unit(new THREE.IcosahedronGeometry(1, 0))],
+        cone: [unit(merge([cone(1, 0.72, 0, 7), cone(0.66, 0.6, 0.42, 7)])), unit(cone(1, 1, 0, 5))],
+        trunk: [new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true).translate(0, 0.5, 0)],
+        bare: [merge(bare), merge(bareLow)],
+      };
+      G.shell = [G.round[1]];
+      const toon = (color, o = {}) => new THREE.MeshToonMaterial({ color, gradientMap: ramp, flatShading: true, ...o });
+      const MAT = {
+        round: toon(0xffffff), cone: toon(0xffffff), trunk: toon(0x5b4232), bare: toon(0x6b5646),
+        shell: toon(0x9a8a78, { transparent: true, opacity: 0.2, depthWrite: false }),
+      };
+      // base colours: broadleaves teal (a little jitter), evergreens darker
+      const leaf = new THREE.Color(...CLS[2]), dark = new THREE.Color(C.abyss), fall = [new THREE.Color(C.amber), new THREE.Color(C.orange), new THREE.Color(0xc98a3c)];
+      const rnd = i => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
+      const base = Array.from({ length: n }, (_, i) => {
+        const k = TR[i * 8 + 7], c = leaf.clone().multiplyScalar(0.88 + 0.24 * rnd(i));
+        return k >= 3 ? c.lerp(dark, k % 3 === 1 ? 0.42 : 0.3) : c;
+      });
+      const chunks = Array.from({ length: NC * NC }, (_, k) => ({ cx: (k % NC + 0.5) * CH, cz: (Math.floor(k / NC) + 0.5) * CH, ids: [], m: {} }));
+      for (let i = 0; i < n; i++) {
+        const c = Math.min(NC - 1, Math.max(0, Math.floor(TR[i * 8] / CH))), r = Math.min(NC - 1, Math.max(0, Math.floor(TR[i * 8 + 1] / CH)));
+        chunks[r * NC + c].ids.push(i);
+      }
+      const group = new THREE.Group(); scene.add(group);
+      const o = new THREE.Object3D(), col = new THREE.Color();
+      let season = null, low = false, cropC = null;
+      for (const ch of chunks) {
+        if (!ch.ids.length) continue;
+        for (const name of Object.keys(G)) {
+          const m = new THREE.InstancedMesh(G[name][0], MAT[name], ch.ids.length);
+          m.castShadow = name !== "shell"; m.receiveShadow = name !== "shell"; m.count = 0; m.visible = false;
+          ch.m[name] = m; group.add(m);
+        }
+      }
+      // season from the date: leaves 10 Apr - 20 Nov, autumn colours from October
+      function seasonOf(date) {
+        const [, M, D] = (date || "2026-07-01").split("-").map(Number), md = M * 100 + D;
+        if (md >= 1120 || md < 410) return { bare: true, fall: 0 };
+        return { bare: false, fall: md >= 1001 ? Math.min(1, (md - 1001) / 30 + 0.15) : 0 };
+      }
+      function fill(ch) {
+        const cnt = { round: 0, cone: 0, trunk: 0, bare: 0, shell: 0 };
+        const put = (name, i, x, y, z, sx, sy, sz, c) => {
+          const m = ch.m[name], k = cnt[name]++;
+          o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(0, i * 2.39, 0); o.updateMatrix();
+          m.setMatrixAt(k, o.matrix); if (c) m.setColorAt(k, c);
+        };
+        for (const i of ch.ids) {
+          const [x, z, g, h, r, hb, tr, k] = TR.slice(i * 8, i * 8 + 8), shape = k % 3, ever = k >= 3, ch2 = h - hb;
+          put("trunk", i, x, g - 0.5, z, tr, hb + 0.5 + ch2 * (shape === 1 ? 0.5 : 0.3), tr);
+          if (!ever && season.bare) {
+            put("bare", i, x, g + hb, z, r * 0.9, ch2 * 0.9, r * 0.9);
+            put("shell", i, x, g + hb, z, r, ch2, r);
+            continue;
+          }
+          col.copy(base[i]);
+          if (!ever && season.fall) col.lerp(fall[i % 3], rnd(i + 7) < season.fall ? 0.85 : 0.3 * season.fall);   // trees turn one by one
+          put(shape === 1 ? "cone" : "round", i, x, g + hb, z, r, ch2, r, col);
+        }
+        for (const [name, m] of Object.entries(ch.m)) {
+          m.count = cnt[name]; m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+          m.computeBoundingSphere();
+        }
+      }
+      // per chunk: crown detail and trunks by distance to the camera; crop() / chunks() hide far chunks
+      function lod() {
+        const p = camera.position;
+        for (const ch of chunks) {
+          if (!ch.ids.length) continue;
+          const d = Math.hypot(ch.cx - p.x, ch.cz - p.z) - CH * 0.71;
+          const on = !cropC || Math.hypot(ch.cx - cropC.cx, ch.cz - cropC.cz) < cropC.radius + CH * 0.71;
+          const near = !low && d < 700;
+          for (const [name, m] of Object.entries(ch.m)) {
+            const far = name === "trunk" ? (low ? 400 : 1100) : name === "bare" ? (low ? 300 : 900) : Infinity;
+            m.visible = on && m.count > 0 && d < far;
+            if (G[name][1]) m.geometry = G[name][near ? 0 : 1];
+            m.castShadow = name !== "shell" && (!low || d < 450);       // street level: only nearby trees cast
+          }
+        }
+      }
+      return {
+        group,
+        setDate(date) {
+          const s = seasonOf(date);
+          if (season && s.bare === season.bare && Math.abs(s.fall - season.fall) < 0.05) return;
+          season = s; for (const ch of chunks) if (ch.ids.length) fill(ch);
+          lod();
+        },
+        lod, setLow(on) { low = on; lod(); }, crop(c) { cropC = c; lod(); },
+        dispose() { for (const g of Object.values(G)) g.forEach(x => x.dispose()); },
+      };
     }
-    tm.castShadow = tm.receiveShadow = true; scene.add(tm);
-    lite.tm = tm; lite.crown = crown; lite.crownLow = new THREE.IcosahedronGeometry(1, 0);   // 20 instead of 80 triangles
+    lite.forest = makeForest(); lite.forest.setDate(null);
   }
 
   // ---------------------------------------------------------------- terraces: footprint + screen-size marker
@@ -656,7 +771,7 @@ export async function create(container, opts) {
       edgeMat.linewidth = 1.5 * pr * k;
       inkMat.uniforms.px.value = LITE ? Math.max(0.5, pr * 0.9 * k) : Math.max(1, pr * 0.9);
     }
-    if (now - last > 200) { updateLOD(); last = now; }
+    if (now - last > 200) { updateLOD(); lite.forest?.lod(); last = now; }
     pumpLOD();
     const t = controls.target, d = sun.userData.dir || new THREE.Vector3(0, 1, 0), dist = camera.position.distanceTo(t);
     const ld = sun.userData.light || d;
@@ -727,7 +842,7 @@ export async function create(container, opts) {
     meta,
     start() { if (active) return; active = true; resize(); raf = requestAnimationFrame(frame); },
     stop() { active = false; cancelAnimationFrame(raf); keys.clear(); keyT = 0; },
-    setDay(date, pct, closed) { st.date = date; st.pct = pct; st.closed = closed; for (const x of T) x.state = ""; applySun(); },
+    setDay(date, pct, closed) { st.date = date; lite.forest?.setDate(date); st.pct = pct; st.closed = closed; for (const x of T) x.state = ""; applySun(); },
     setTime(minute) { st.minute = minute; applySun(); },
     setFilter(ok, thr) { st.ok = ok; st.thr = thr; for (const x of T) x.state = ""; colourTerraces(); },
     select(i) { st.sel = i; },
@@ -741,7 +856,7 @@ export async function create(container, opts) {
       active = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
       window.removeEventListener("keydown", onKeyDown); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", clearKeys);
       scene.traverse(o => { o.geometry?.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { x.map?.dispose(); x.dispose(); }); });
-      lite.crownLow?.dispose(); lite.crown?.dispose(); rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+      lite.forest?.dispose(); rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     },
     setOrigin(lon, lat) { place(origin, lon, lat); },
     setMe(lon, lat) { place(me, lon, lat); },
@@ -768,7 +883,7 @@ export async function create(container, opts) {
         if (name === "ink") dbg.ink = on;
         if (name === "shadows") { renderer.shadowMap.autoUpdate = on; if (on) renderer.shadowMap.needsUpdate = true; }
         if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || [])]) p.e.visible = on && p.m.visible;
-        if (name === "trees" && lite.tm) lite.tm.visible = on;
+        if (name === "trees" && lite.forest) lite.forest.group.visible = on;
         if (name === "msaa") { rt.samples = on ? 4 : 0; rt.dispose(); }
         if (name === "pixels") { renderer.setPixelRatio(on ? 1 : 0.5); resize(); }
       },
@@ -785,17 +900,7 @@ export async function create(container, opts) {
         if (on && !lite.cut) lite.cut = [lite.prisms(BL.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]), true)];
         for (const p of lite.full) p.m.visible = p.e.visible = !on;
         for (const p of lite.cut || []) p.m.visible = p.e.visible = on;
-        const tm = lite.tm, n = TR.length / 5;
-        if (on) {         // instances nearest first, then draw only those inside the radius
-          if (!lite.treeOrder) {
-            const d = Array.from({ length: n }, (_, i) => [Math.hypot(TR[i * 5] - c.cx, TR[i * 5 + 1] - c.cz), i]).sort((a, b) => a[0] - b[0]);
-            const M = new THREE.Matrix4(), src = tm.instanceMatrix.array.slice();
-            d.forEach(([, i], k) => { M.fromArray(src, i * 16); tm.setMatrixAt(k, M); });
-            tm.instanceMatrix.needsUpdate = true; lite.treeOrder = d;
-          }
-          tm.count = lite.treeOrder.findIndex(([dd]) => dd > c.radius); if (tm.count < 0) tm.count = n;
-        } else tm.count = n;
-        tm.geometry = on ? lite.crownLow : lite.crown;
+        lite.forest.crop(c);
         layersDirty = true;
       },
       // build every terrain tile for the current view and compile all shaders now, in one go, so the first
@@ -822,6 +927,7 @@ export async function create(container, opts) {
             return { cx: (i + 0.5) * S, cz: (j + 0.5) * S, p: lite.prisms(list, new THREE.Color(...CLS[ci]), true) };
           });
         }
+        lite.forest?.crop(c ? { cx: c.cx, cz: c.cz, radius: c.radius + 180 } : null);
         if (lite.chunks) for (const ch of lite.chunks) ch.p.m.visible = ch.p.e.visible = !!c && Math.hypot(ch.cx - c.cx, ch.cz - c.cz) < c.radius + 180;
         for (const p of lite.full) p.m.visible = p.e.visible = !c;
         const tileR = TILE * R * 0.71;
@@ -830,7 +936,7 @@ export async function create(container, opts) {
       },
       shadowSize(n) { if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
       // low-poly tree crowns (street level: trees were 60 % of the triangles)
-      lowTrees(on) { if (lite.tm && lite.crownLow) { lite.tm.geometry = on ? lite.crownLow : lite.crown; } },
+      lowTrees(on) { lite.forest?.setLow(on); },
       // whole-screen colour flash, done in the ink pass (a CSS overlay over the canvas costs frames)
       flash(color, a) { if (color != null) inkMat.uniforms.tint.value.set(color); inkMat.uniforms.tintA.value = a; },
       terrace(i) { const t = T3[i]; return t && new THREE.Vector3(t.c[0], T[i].y, t.c[1]); },

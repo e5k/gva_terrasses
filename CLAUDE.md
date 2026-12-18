@@ -130,3 +130,14 @@ strip, so a low sun running along the façade was blocked for tens of metres (ru
 showed shade at 13:47 on 16 Dec, but were in the sun). build.py now lowers DSM cells within 1.5 m outside the
 cadastral + OSM outlines that stand > 4 m above the DTM to the ground, for the horizon computation only.
 Effect: 10–55 % more terraces sunny depending on date/time; Vermont cafés match observations to ~5 min.
+
+## Real trees (2026-12-18)
+`tools/trees.py` writes web/data/3dlite/forest.json (8 numbers per tree: x, z, ground, h, crown r, crown base, trunk r,
+kind = shape + 3*evergreen; shape 0 round, 1 cone, 2 column). Trees come from the SITG cantonal inventory
+SIPV_ICA_ARBRE_ISOLE (STATUT "Historique", stumps and dead trees dropped; ~18 400 in the lite area), species -> shape /
+evergreen by genus; missing heights/crowns from the nearest LiDAR peak. LiDAR peaks (trees.json) outside every inventory
+crown are kept as round leafy trees (private gardens, ~15 000). Run it after build.py (it reads trees.json + dsm.bin).
+view3d.js `makeForest()`: instanced per 500 m chunk (round / cone / trunk / bare / shell meshes); deciduous trees turn
+amber from October, are bare 20 Nov - 10 Apr (branch skeleton that casts thin shadows + a faint ghost crown that casts
+none). Far chunks: 20-triangle crowns, no trunks, no branches. lowTrees(true) (shooter) also limits tree shadows to 450 m.
+Terrace sun times still come from horizon.bin (LiDAR), not from these trees.

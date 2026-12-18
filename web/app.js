@@ -424,6 +424,7 @@ function bind() {
   const srcs = [
     L("https://ckan.opendata.swiss/perma/VDG_TERRASSE_RESTO@ville-geneve", src.terraces),
     "cadastre " + L("https://sitg.ge.ch", "SITG") + " (bâtiments, eau, ponts)",
+    "inventaire cantonal des arbres " + L("https://sitg.ge.ch", "SITG") + " (arbres 3D)",
     "MNS " + L("https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster", src.dsm),
     src.dtm ? "MNT " + L("https://www.swisstopo.admin.ch/en/height-model-swissalti3d", src.dtm) : "",
     src.far ? "relief " + L("https://registry.opendata.aws/copernicus-dem/", src.far) : "",
