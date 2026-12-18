@@ -157,6 +157,23 @@ def main():
     log(f"   {int(eave.sum())} eave cells lowered for the horizon")
     hq = horizon.compute(px, py, pz, cx, cy, cz, own, dsm_h, far, cfg, skip)
     log(f"   done in {time.time() - th:.0f}s")
+    # winter: the LiDAR is flown with little foliage, so deciduous crowns in the DSM are bare branches drawn as
+    # solid blocks. A second horizon with those crowns lowered to the ground gives the sun that only gets through
+    # the branches ("filtered" in the app, 20 Nov - 9 Apr). Stored only for points where it differs.
+    hqb_idx = None
+    try:
+        from sunterr import trees as trees_
+        H_, W_ = dsm.a.shape
+        inv = trees_.fetch_inventory((dsm.x0, dsm.y0 - H_ * dsm.res, dsm.x0 + W_ * dsm.res, dsm.y0))
+        mask, gnd = trees_.deciduous_canopy(dsm, dtm, solid, inv)
+        a_b = dsm_h.a.copy(); a_b[mask] = np.minimum(a_b[mask], gnd[mask])
+        del mask, gnd
+        hqb = horizon.compute(px, py, pz, cx, cy, cz, own, rasters.Grid(a_b, dsm.x0, dsm.y0, dsm.res), far, cfg, skip)
+        del a_b
+        hqb_idx = np.nonzero((hqb != hq).any(axis=1))[0]
+        log(f"   bare trees: {len(hqb_idx)} of {len(px)} points see more sky in winter")
+    except Exception as e:  # no inventory: no filtered sun
+        log(f"   bare-tree horizon skipped ({e})")
 
     # ------------------------------------------------------------------ 6. transit + export
     log("6/6 transit + export")
@@ -189,12 +206,16 @@ def main():
                         eg=[v for e in egress[i] for v in e]))
         off += t["npts"]
     (WEB_DATA / "horizon.bin").write_bytes(hq.tobytes())
+    if hqb_idx is not None:     # zlib of uint8 (n_points x n_az): leafy minus bare horizon, mostly zeros (~1 MB)
+        import zlib
+        (WEB_DATA / "horizon_bare.bin").write_bytes(zlib.compress((hq - np.minimum(hqb, hq)).tobytes(), 9))
     dump_json(out, WEB_DATA / "terraces.json")
     dump_json(network.export_graph(g), WEB_DATA / "graph.json")
     w, s, e, n = lv95_bounds_to_wgs(cfg.bbox)
     meta = dict(created=dt.datetime.now().isoformat(timespec="seconds"), bbox=[w, s, e, n],
                 az_min=cfg.az_min, az_max=cfg.az_max, eye=cfg.eye, n_points=int(len(px)),
                 n_terraces=len(out), transit=tmeta is not None,
+                leafoff=[1120, 409] if hqb_idx is not None else None,   # MMDD window of the bare-tree horizon
                 sources=dict(dsm=cfg.dsm_dir or "swisstopo swissSURFACE3D Raster 0.5 m",
                              dtm=cfg.dtm_dir or "swisstopo swissALTI3D 2 m",
                              far=None if a.no_far else "Copernicus GLO-30",

@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KIND = { bar: "Bar", cafe: "Café", restaurant: "Restaurant", other: "Autre" };
 const MODE = { walk: "À pied", bike: "Vélo", pt: "Transports" };
-const COL = { sun: "#edb957", shade: "#406891", off: "#9aa7ab" };
+const COL = { sun: "#edb957", filt: "rgba(237,185,87,.42)", shade: "#406891", off: "#9aa7ab" };
 
 const S = {             // app state
   mode: "best", maxT: 20, minS: 30, thr: 50, kinds: new Set(["bar", "cafe", "restaurant", "other"]),
@@ -28,8 +28,12 @@ async function load() {
     if (!r.ok) throw new Error(`${f}: ${r.status}`);
     return bin ? new Uint8Array(await r.arrayBuffer()) : r.json();
   };
-  const [meta, terr, graph, hz] = await Promise.all([get("meta.json"), get("terraces.json"), get("graph.json"), get("horizon.bin", 1)]);
-  D = { meta, terr, hz, g: E.buildGraph(graph), days: {} };
+  // winter horizon with bare deciduous trees (zlib, inflated here); missing or unsupported: no filtered sun
+  const bareDelta = () => fetch("data/horizon_bare.bin").then(r => r.ok && "DecompressionStream" in window
+    ? new Response(r.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer().then(b => new Uint8Array(b)) : null).catch(() => null);
+  const [meta, terr, graph, hz, hb] = await Promise.all([get("meta.json"), get("terraces.json"), get("graph.json"), get("horizon.bin", 1),
+    bareDelta()]);
+  D = { meta, terr, hz, bare: E.bareHorizon(hb, hz, meta.leafoff), g: E.buildGraph(graph), days: {} };
   E.attachBikeNodes(D.g, terr);
   if (meta.transit) D.transit = E.prepTransit(await get("transit.json"));
   D.get = get;
@@ -114,7 +118,7 @@ function setOrigin(lat, lon) {
 
 // ------------------------------------------------------------------ computations
 async function onDate() {
-  SUN = E.sunTable(D.terr, D.hz, D.meta.az_min, D.meta.az_max, S.date);
+  SUN = E.sunTable(D.terr, D.hz, D.meta.az_min, D.meta.az_max, S.date, D.bare);
   if (V3) V3.setDay(S.date, SUN.pct, SUN.closed);
   D.day = await dayFor(S.date);
   HOURS = D.terr.map(t => openIntervals(t.hours, S.date));
@@ -180,24 +184,32 @@ function evaluate() {
 function sunGradient(i, from = 360, to = 1320) {
   const p = SUN.pct, base = i * 1440, span = to - from, stops = [];
   let prev = null, start = from;
+  const col = s => s === 2 ? COL.sun : s === 1 ? COL.filt : "var(--line)";
   for (let m = from; m <= to; m += 5) {
-    const s = m < to && p[base + m] >= S.thr;
+    const s = m < to && p[base + m] >= S.thr ? (filtered(i, m) ? 1 : 2) : 0;
     if (prev !== null && s !== prev) {
-      stops.push(`${prev ? COL.sun : "var(--line)"} ${((start - from) / span * 100).toFixed(1)}% ${((m - from) / span * 100).toFixed(1)}%`);
+      stops.push(`${col(prev)} ${((start - from) / span * 100).toFixed(1)}% ${((m - from) / span * 100).toFixed(1)}%`);
       start = m;
     }
     prev = s;
   }
-  stops.push(`${prev ? COL.sun : "var(--line)"} ${((start - from) / span * 100).toFixed(1)}% 100%`);
+  stops.push(`${col(prev)} ${((start - from) / span * 100).toFixed(1)}% 100%`);
   return `linear-gradient(to right, ${stops.join(",")})`;
 }
+// sunny only thanks to bare winter branches: in the sun with them, not without
+function filtered(i, m) {
+  if (!SUN.fpct) return false;
+  const k = i * 1440 + Math.round(m);
+  return SUN.fpct[k] > 0 && SUN.pct[k] - SUN.fpct[k] < S.thr;
+}
+const BRANCHES = "à travers les branches";
 const pos = (m, from = 360, to = 1320) => Math.max(0, Math.min(100, (m - from) / (to - from) * 100)).toFixed(1);
 
 const WINTER = "Normalement pas de terrasse en hiver, mais essayez toujours !";
-function sunText(x) {
+function sunText(x, i = -1) {
   if (!x) return "Hors de portée";
   if (x.open === false) return "Fermé à l'arrivée";
-  if (x.sunnyNow) return `Soleil <b>${E.fmtDur(x.cont)}</b> après l'arrivée${x.shadeAt < 1440 ? ` · ombre à ${E.fmtMin(x.shadeAt)}` : ""}`;
+  if (x.sunnyNow) return `Soleil <b>${E.fmtDur(x.cont)}</b> après l'arrivée${i >= 0 && filtered(i, Math.ceil(x.arr)) ? ` (${BRANCHES})` : ""}${x.shadeAt < 1440 ? ` · ombre à ${E.fmtMin(x.shadeAt)}` : ""}`;
   if (x.returns !== null) return `Ombre à l'arrivée · soleil à <b>${E.fmtMin(x.returns)}</b>`;
   return "À l'ombre jusqu'à la fermeture / au coucher";
 }
@@ -212,7 +224,7 @@ function render() {
     const t = D.terr[r.i], b = r.best;
     return `<li data-i="${r.i}" tabindex="0" class="${r.i === S.sel ? "sel" : ""}">${r.ok ? "" : `<span class="pinned">Sélection, hors de vos filtres</span>`}
       <div class="name"><span>${esc(t.name)}</span><span class="k">${KIND[t.kind] || ""}</span></div>
-      <div class="sunline ${b.sunnyNow ? "yes" : ""}">${sunText(b)}</div>${SUN.closed[r.i] ? `<div class="winter">${WINTER}</div>` : ""}
+      <div class="sunline ${b.sunnyNow ? "yes" : ""}">${sunText(b, r.i)}</div>${SUN.closed[r.i] ? `<div class="winter">${WINTER}</div>` : ""}
       <div class="bar" style="background:${sunGradient(r.i)}"><i style="left:${pos(S.dep)}%"></i><i class="arr" style="left:${pos(b.arr)}%"></i></div>
       <div class="meta"><span>${MODE[b.m]} <b>${Math.round(b.sec / 60)} min</b></span><span>arrivée ${E.fmtMin(b.arr)}</span>${t.footprint === "approx" ? "<span>emprise estimée</span>" : ""}</div>
     </li>`;
@@ -247,9 +259,9 @@ function popupHTML(i) {
   return `<button class="x" data-act="close" aria-label="Fermer">×</button>
     <h3>${esc(t.name)}</h3>
     <div class="meta"><span>${KIND[t.kind] || ""}</span><span>${t.area} m²</span>${SUN.closed[i] ? "<span>hors saison</span>" : ""}</div>
-    <div class="popsun">${b ? sunText(b) : "Hors de portée"}</div>${SUN.closed[i] ? `<div class="winter">${WINTER}${t.season ? ` <span>(terrasse d'été du ${fmtMD(t.season[0])} au ${fmtMD(t.season[1])})</span>` : ""}</div>` : ""}
+    <div class="popsun">${b ? sunText(b, i) : "Hors de portée"}</div>${SUN.closed[i] ? `<div class="winter">${WINTER}${t.season ? ` <span>(terrasse d'été du ${fmtMD(t.season[0])} au ${fmtMD(t.season[1])})</span>` : ""}</div>` : ""}
     <div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${b ? `<i class="arr" style="left:${pos(b.arr)}%"></i>` : ""}</div>
-    <div class="meta small"><span>Maintenant ${pctNow} % au soleil</span>${b ? `<span>${MODE[b.m || "walk"]} <b>${Math.round(b.sec / 60)} min</b></span>` : ""}${t.hours ? `<span>${esc(t.hours)}</span>` : ""}</div>
+    <div class="meta small"><span>Maintenant ${pctNow} % au soleil${filtered(i, S.dep) ? ` (${BRANCHES})` : ""}</span>${b ? `<span>${MODE[b.m || "walk"]} <b>${Math.round(b.sec / 60)} min</b></span>` : ""}${t.hours ? `<span>${esc(t.hours)}</span>` : ""}</div>
     <div class="popbtns"><button class="btn" data-act="more">Détails</button><button class="btn ghost" data-act="${VIEW === "3d" ? "2d" : "3d"}">${VIEW === "3d" ? "Voir sur la carte" : "Voir en 3D"}</button></div>`;
 }
 function popupAction(act, i) {
@@ -265,7 +277,7 @@ function detail(i) {
     const x = r.by[m];
     if (!x) return `<tr><td>${MODE[m]}</td><td>–</td></tr>`;
     const walkOnly = m === "pt" && TT.ptStop[i] < 0;
-    return `<tr><td>${MODE[m]}</td><td><b>${Math.round(x.sec / 60)} min</b> → ${E.fmtMin(x.arr)}${walkOnly ? " (à pied, plus rapide)" : ""}<br>${sunText(x)}</td></tr>`;
+    return `<tr><td>${MODE[m]}</td><td><b>${Math.round(x.sec / 60)} min</b> → ${E.fmtMin(x.arr)}${walkOnly ? " (à pied, plus rapide)" : ""}<br>${sunText(x, i)}</td></tr>`;
   }).join("");
   let legs = "";
   if (TT.R && TT.ptStop[i] >= 0) {
@@ -284,7 +296,7 @@ function detail(i) {
     <div class="meta"><span>${KIND[t.kind]}</span><span>${t.area} m²</span><span>${t.footprint === "sitg" ? "emprise SITG" : "emprise estimée (OSM)"}</span>${t.layers.map(l => `<span>${esc(l)}</span>`).join("")}${t.season ? `<span>${SUN.closed[i] ? "hors saison" : "partie d'été"} ${fmtMD(t.season[0])}–${fmtMD(t.season[1])}</span>` : ""}</div>
     <div><div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${r.best ? `<i class="arr" style="left:${pos(r.best.arr)}%"></i>` : ""}</div>
       <div class="axis"><span>06:00</span><span>10:00</span><span>14:00</span><span>18:00</span><span>22:00</span></div>
-      <div class="small muted">${pct} % de la terrasse au soleil à l'arrivée</div></div>
+      <div class="small muted">${pct} % de la terrasse au soleil à l'arrivée${filtered(i, r.best?.arr ?? S.dep) ? `, ${BRANCHES} (arbres sans feuilles)` : ""}</div></div>
     <table>${rows}</table>${legs}
     <div class="small">Horaires : ${hours}</div>
     <div class="small">${t.osm ? `<a href="https://www.openstreetmap.org/${{ n: "node", w: "way", r: "relation" }[t.osm[0]]}/${t.osm.slice(1)}" target="_blank" rel="noopener">OSM</a>` : ""}
@@ -424,7 +436,7 @@ function bind() {
   const srcs = [
     L("https://ckan.opendata.swiss/perma/VDG_TERRASSE_RESTO@ville-geneve", src.terraces),
     "cadastre " + L("https://sitg.ge.ch", "SITG") + " (bâtiments, eau, ponts)",
-    "inventaire cantonal des arbres " + L("https://sitg.ge.ch", "SITG") + " (arbres 3D)",
+    "inventaire cantonal des arbres " + L("https://sitg.ge.ch", "SITG") + " (arbres 3D, soleil d'hiver)",
     "MNS " + L("https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster", src.dsm),
     src.dtm ? "MNT " + L("https://www.swisstopo.admin.ch/en/height-model-swissalti3d", src.dtm) : "",
     src.far ? "relief " + L("https://registry.opendata.aws/copernicus-dem/", src.far) : "",
@@ -434,7 +446,7 @@ function bind() {
     "étoiles " + L("https://github.com/ofrohn/d3-celestial", "Yale BSC via d3-celestial"),
     "lune et planètes " + L("https://github.com/cosinekitty/astronomy", "Astronomy Engine"),
   ].filter(Boolean);
-  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : ombre des arbres selon la saison du vol LiDAR, parasols et stores non pris en compte.`;
+  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : en hiver (20 nov.–9 avril), le soleil qui ne passe qu'entre les branches des feuillus est indiqué « ${BRANCHES} » (barre plus pâle) ; parasols et stores non pris en compte.`;
   await onDate();
   bind3d();
   setView("3d");             // 3D is the default; the map stays up while the model loads
@@ -571,13 +583,14 @@ function syncHud() {
   $("sun3d").textContent = (s.el <= 0 ? "Soleil couché" : s.blocked ? "Soleil derrière le relief" : `Soleil ${s.el.toFixed(0)}° · azimut ${s.az.toFixed(0)}°`) + moon;
   // band: daylight, or the selected terrace's sun
   const from = 300, to = 1435, stops = [];
+  const col = v => v === 2 ? COL.sun : v === 1 ? COL.filt : "var(--line)";
   let prev = null, start = from;
   for (let m = from; m <= to; m += 5) {
-    const on = m < to && (S.sel >= 0 ? SUN.pct[S.sel * 1440 + m] >= S.thr : SUN.el[m] > 0);
-    if (prev !== null && on !== prev) { stops.push(`${prev ? COL.sun : "var(--line)"} ${((start - from) / (to - from) * 100).toFixed(1)}% ${((m - from) / (to - from) * 100).toFixed(1)}%`); start = m; }
+    const on = m < to && (S.sel >= 0 ? SUN.pct[S.sel * 1440 + m] >= S.thr && (filtered(S.sel, m) ? 1 : 2) : SUN.el[m] > 0 && 2);
+    if (prev !== null && on !== prev) { stops.push(`${col(prev)} ${((start - from) / (to - from) * 100).toFixed(1)}% ${((m - from) / (to - from) * 100).toFixed(1)}%`); start = m; }
     prev = on;
   }
-  stops.push(`${prev ? COL.sun : "var(--line)"} ${((start - from) / (to - from) * 100).toFixed(1)}% 100%`);
+  stops.push(`${col(prev)} ${((start - from) / (to - from) * 100).toFixed(1)}% 100%`);
   $("sunband").style.background = `linear-gradient(to right, ${stops.join(",")})`;
   if (S.popup >= 0 && !$("pop3d").hidden) $("pop3d").innerHTML = popupHTML(S.popup);
 }

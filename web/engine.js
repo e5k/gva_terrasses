@@ -90,7 +90,19 @@ export function activePoints(T, dateStr) {
   return T.ny === undefined || inSeason(T.season, dateStr) ? T.n : T.ny;
 }
 
-export function sunTable(terraces, horizon, azMin, azMax, dateStr) {
+/** Bare-tree horizon from horizon_bare.bin (build.py, already inflated): leafy minus bare, per point and azimuth. */
+export function bareHorizon(delta, horizon, leafoff) {
+  if (!delta || !leafoff || delta.length !== horizon.length) return null;
+  const hz = new Uint8Array(horizon.length);
+  for (let k = 0; k < hz.length; k++) hz[k] = horizon[k] - delta[k];
+  return { hz, season: leafoff };
+}
+
+/**
+ * bare (bareHorizon, optional): in its leaf-off season a point is lit when the sun clears its bare-tree horizon;
+ * fpct is then the % of points lit only through bare branches (part of pct), null out of season.
+ */
+export function sunTable(terraces, horizon, azMin, azMax, dateStr, bare = null) {
   const nAz = azMax - azMin + 1, nT = terraces.length;
   const nAct = terraces.map(T => activePoints(T, dateStr));
   const closed = nAct.map(n => n === 0);   // summer-only terrace out of season
@@ -100,6 +112,7 @@ export function sunTable(terraces, horizon, azMin, azMax, dateStr) {
     el[m] = p.el; az[m] = p.az;
   }
   const pct = new Uint8Array(nT * 1440);
+  const B = bare && inSeason(bare.season, dateStr) ? bare : null, fpct = B ? new Uint8Array(nT * 1440) : null;
   for (let m = 0; m < 1440; m++) {
     if (el[m] <= 0) continue;
     const a = Math.round(az[m]) - azMin;
@@ -110,12 +123,16 @@ export function sunTable(terraces, horizon, azMin, azMax, dateStr) {
       // "closed, but it is sunny there"; `closed` flags it
       const T = terraces[t], n = nAct[t] || T.n;
       if (n === 0) continue;
-      let lit = 0;
-      for (let k = 0; k < n; k++) if (e2 > horizon[(T.off + k) * nAz + a]) lit++;
-      pct[t * 1440 + m] = Math.round(100 * lit / n);
+      let lit = 0, filt = 0;
+      for (let k = 0; k < n; k++) {
+        if (e2 > horizon[(T.off + k) * nAz + a]) { lit++; continue; }
+        if (B && e2 > B.hz[(T.off + k) * nAz + a]) filt++;
+      }
+      pct[t * 1440 + m] = Math.round(100 * (lit + filt) / n);
+      if (filt) fpct[t * 1440 + m] = Math.round(100 * filt / n);
     }
   }
-  return { pct, el, az, closed };
+  return { pct, fpct, el, az, closed };
 }
 
 /** Continuous sun from arrival minute (until shade, closing or end of day) + when sun returns. */

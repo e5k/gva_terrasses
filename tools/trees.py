@@ -7,74 +7,22 @@ gardens, railway banks...). Writes web/data/3dlite/forest.json, a flat list of 8
 kind = shape + 3 * evergreen, shape 0 round (also columnar trees, narrow), 1 cone (conifers), 2 column.
 Ground comes from the lite model's 4 m smooth ground (dsm.bin), so trunks stand on what is drawn.
 Run: python tools/trees.py   (add --refresh to download the inventory again)"""
-import json, math, sys, urllib.parse, urllib.request
+import json, math, sys
 from array import array
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LITE = ROOT / "web/data/3dlite"
 META = json.loads((LITE / "meta.json").read_text())
-RAW = ROOT / "data/raw/sitg_trees.json"
-URL = "https://vector.sitg.ge.ch/arcgis/rest/services/SIPV_ICA_ARBRE_ISOLE/FeatureServer/0/query"
-FIELDS = ("NOM_COMPLET,CLASSE,STATUT,SOUCHE,STADE_DEVELOPPEMENT,FORME,HAUTEUR_TOTALE,HAUTEUR_TRONC,"
-          "RAYON_COURONNE,DIAMETRE_COURONNE,CIRCONFERENCE_1M,DIAMETRE_1M")
+sys.path.insert(0, str(ROOT))
+from sunterr.trees import alive, fetch_inventory, kind  # noqa: E402
+
 x0, y0, R, W, H = META["x0"], META["y0"], META["res"], META["w"], META["h"]
 size = W * R
 
 
 def fetch():
-    if RAW.exists() and "--refresh" not in sys.argv:
-        return json.loads(RAW.read_text())
-    out, off = [], 0
-    while True:
-        q = {"where": "1=1", "geometry": f"{x0},{y0 - size},{x0 + size},{y0}", "geometryType": "esriGeometryEnvelope",
-             "inSR": 2056, "outSR": 2056, "spatialRel": "esriSpatialRelIntersects", "outFields": FIELDS, "f": "json",
-             "resultOffset": off, "resultRecordCount": 4000, "orderByFields": "OBJECTID", "returnGeometry": "true"}
-        with urllib.request.urlopen(URL + "?" + urllib.parse.urlencode(q), timeout=180) as r:
-            d = json.load(r)
-        if "error" in d:
-            raise SystemExit(d["error"])
-        out += [dict(f["attributes"], E=f["geometry"]["x"], N=f["geometry"]["y"]) for f in d["features"]]
-        off += len(d["features"])
-        if not d.get("exceededTransferLimit"):
-            break
-    RAW.parent.mkdir(parents=True, exist_ok=True)
-    RAW.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
-    return out
-
-
-# ------------------------------------------------------------------ species -> crown shape, evergreen
-CONE = {"picea", "abies", "cedrus", "thuja", "chamaecyparis", "sequoiadendron", "sequoia", "metasequoia", "taxodium",
-        "larix", "cryptomeria", "tsuga", "pseudotsuga", "araucaria", "cunninghamia", "thujopsis", "juniperus",
-        "glyptostrobus", "liquidambar"}
-COLUMN = {"cupressus", "calocedrus", "×cupressocyparis", "cupressocyparis"}
-EVERGREEN = {"picea", "abies", "cedrus", "thuja", "chamaecyparis", "sequoiadendron", "sequoia", "cryptomeria", "tsuga",
-             "pseudotsuga", "araucaria", "cunninghamia", "thujopsis", "juniperus", "pinus", "taxus", "cupressus",
-             "calocedrus", "×cupressocyparis", "cupressocyparis", "cephalotaxus", "podocarpus", "torreya",
-             "ilex", "buxus", "laurus", "eriobotrya", "ligustrum", "photinia", "trachycarpus", "chamaerops",
-             "phillyrea", "arbutus", "cinnamomum", "osmanthus", "pittosporum", "eucalyptus", "olea", "viburnum"}
-EVERGREEN_SP = {("quercus", "ilex"), ("magnolia", "grandiflora"), ("prunus", "laurocerasus"), ("prunus", "lusitanica"),
-                ("ligustrum", "lucidum"), ("quercus", "suber")}
-
-
-def kind(name, classe):
-    w = (name or "").replace("'", " ").replace('"', " ").lower().split()
-    genus, sp = (w + ["", ""])[:2]
-    fastig = any(t.startswith(("fastig", "columnar", "pyramidal", "italica", "stricta")) for t in w)
-    ever = genus in EVERGREEN or (genus, sp) in EVERGREEN_SP
-    if genus == "pinus":
-        shape = 0                                        # Geneva pines: round, high crowns
-    elif fastig or genus in COLUMN:
-        shape = 2
-    elif genus in CONE:
-        shape = 1
-    elif genus == "taxus":
-        shape = 0
-    elif classe == "Conifères":
-        shape, ever = 1, True
-    else:
-        shape = 0
-    return shape + 3 * ever
+    return fetch_inventory((x0, y0 - size, x0 + size, y0), refresh="--refresh" in sys.argv)
 
 
 # ------------------------------------------------------------------ ground (lite 4 m grid, as view3d groundAt)
@@ -115,7 +63,7 @@ def main():
     out, stats = [], {"ica": 0, "skipped": 0, "h_lidar": 0, "h_default": 0, "lidar_kept": 0}
     kept, kept_r = [], []
     for a in ica:
-        if a["STATUT"] == "Historique" or a["SOUCHE"] == "Oui" or a["STADE_DEVELOPPEMENT"] == "Mort":
+        if not alive(a):
             stats["skipped"] += 1; continue                                   # felled, stumps, dead
         x, z = a["E"] - x0, y0 - a["N"]
         if not (0 <= x < size and 0 <= z < size):

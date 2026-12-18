@@ -141,3 +141,14 @@ view3d.js `makeForest()`: instanced per 500 m chunk (round / cone / trunk / bare
 amber from October, are bare 20 Nov - 10 Apr (branch skeleton that casts thin shadows + a faint ghost crown that casts
 none). Far chunks: 20-triangle crowns, no trunks, no branches. lowTrees(true) (shooter) also limits tree shadows to 450 m.
 Terrace sun times still come from horizon.bin (LiDAR), not from these trees.
+
+## Winter sun through bare trees (2026-12-18)
+swissSURFACE3D is flown with little foliage, so DSM crowns are bare branches rendered as solid blocks. build.py step 5
+computes a second horizon with the deciduous canopy lowered to the DTM (`sunterr/trees.py deciduous_canopy`: raised
+> 2 m, outside building outlines + 1 m, rough like a crown or inside an inventory broadleaf crown, minus inventory
+evergreen crowns; LiDAR-only trees count as deciduous). Written as web/data/horizon_bare.bin = zlib(leafy - bare horizon,
+uint8 n_points x n_az), ~1 MB; meta.leafoff = [1120, 409]. app.js inflates it with DecompressionStream;
+`engine.sunTable(..., bare)` then counts those points as lit and returns `fpct` (% lit only through branches). Seb chose:
+it counts as sun in filters/sort, but text says "(à travers les branches)" and bars are paler (COL.filt).
+On 18 Dec at 13:00, 108 -> 224 terraces sunny (116 filtered). Unvalidated on the ground; parasols/kiosks with rough
+tops could be misread as crowns.
