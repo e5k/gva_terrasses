@@ -271,3 +271,10 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 @media (max-height:500px){.santa .scard{max-height:calc(100dvh - 16px);overflow:auto;padding:14px 18px 12px;width:min(620px,70%)}
 .santa .scard h3{font-size:22px;margin-bottom:8px}.santa .scard p{font-size:9px;margin-bottom:8px}
 .santa .scard canvas{max-height:64px;width:auto}}
+/* keep the phone HUD out of the notch / home bar when the game runs edge to edge */
+.santa.shoot.touch .spause{left:calc(12px + env(safe-area-inset-left))}
+.santa.shoot.touch .smap{right:calc(12px + env(safe-area-inset-right))}
+.santa.shoot.touch .sfire{right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom))}
+.santa.shoot.touch .sswap{right:calc(30px + env(safe-area-inset-right))}
+.santa.shoot.touch .shealth{right:calc(150px + env(safe-area-inset-right))}
+.santa .sfs{color:var(--amber)}

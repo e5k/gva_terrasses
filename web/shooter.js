@@ -1,4 +1,4 @@
-// "Genève libre !" street shooter: on foot through the 3D city from Plainpalais, endless waves of blocky cartoon Nazi
+// "Shoot the Nazi!" street shooter: on foot through the 3D city from Plainpalais, endless waves of blocky cartoon Nazi
 // villains (le Chef, SS, skinheads). Beer on café terraces heals; two special weapons are hidden at L'Usine (place des
 // Volontaires) and L'Écurie (rue de Montbrillant). An original game in the old-school shooter genre, same 8-bit look
 // as the Santa mode. Plugs into view3d.js through setGame()/gameCtx(); loaded only when the game is opened.
@@ -1131,10 +1131,11 @@ export function startShooter(V3, app) {
   // ---------------------------------------------------------------- flow
   function intro() {
     mode = "intro";
-    card(`<h3 class="sjump">GENEVE LIBRE!</h3><canvas class="sface" width="376" height="134"></canvas>
+    card(`<h3 class="sjump">SHOOT THE NAZI!</h3><canvas class="sface" width="376" height="134"></canvas>
       <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
         : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-7 OU TAB: ARMES"}<br>
-      BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE...</p>
+      BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE...${TOUCH && !STANDALONE && !FS_API
+        ? "<br><span class=\"sfs\">PLEIN ECRAN: PARTAGE > SUR L'ECRAN D'ACCUEIL</span>" : ""}</p>
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
     loadUI();
@@ -1183,8 +1184,23 @@ export function startShooter(V3, app) {
     t.hidden = false; void t.offsetWidth; t.classList.add("go");
     clearTimeout(toastT); clearTimeout(awardT); awardT = setTimeout(() => { t.hidden = true; }, 7000);
   }
+  // full screen on phones: the Fullscreen API where it exists (Android, iPad); an iPhone has none, so the
+  // page is a home-screen web app there (meta tags in index.html) and the intro says how to add it
+  const STANDALONE = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone === true;
+  const FS_API = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  function goFull() {
+    if (!TOUCH || STANDALONE || document.fullscreenElement || document.webkitFullscreenElement) return;
+    const d = document.documentElement;
+    try { const r = (d.requestFullscreen || d.webkitRequestFullscreen).call(d, { navigationUI: "hide" }); r?.catch?.(() => {}); } catch (e) {}
+  }
+  function leaveFull() {
+    try { if (document.fullscreenElement) document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen(); } catch (e) {}
+  }
+  // let the game reach the screen edges past the notch while it runs (the HUD keeps to the safe area)
+  const vpMeta = document.querySelector('meta[name="viewport"]'), vpWas = vpMeta?.content;
+  if (TOUCH && vpMeta && !/viewport-fit/.test(vpWas)) vpMeta.content = vpWas + ", viewport-fit=cover";
   function newGame() {
-    audio(); ac?.resume?.(); document.activeElement?.blur?.();
+    goFull(); audio(); ac?.resume?.(); document.activeElement?.blur?.();
     q(".scard").hidden = true; clearInterval(faceT);
     if (mode === "over") {              // back to the start, weapons hidden again
       const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = START_YAW; pitch = 0;
@@ -1204,7 +1220,7 @@ export function startShooter(V3, app) {
     card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · NIVEAU ${Math.max(1, wave)}</p>`,
       [["RESUME", "resume", "on"], ...(TOUCH ? [[muted ? "SOUND OFF" : "SOUND ON", "mute"]] : []), ["QUIT", "quit"]]);
   }
-  function resume() { if (mode !== "pause") return; q(".scard").hidden = true; mode = "play"; last = 0; if (!TOUCH) canvas.requestPointerLock?.(); }
+  function resume() { if (mode !== "pause") return; goFull(); q(".scard").hidden = true; mode = "play"; last = 0; if (!TOUCH) canvas.requestPointerLock?.(); }
   function over() {
     mode = "over"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); flash(0xff2a1a, 0.5);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
@@ -1236,7 +1252,7 @@ export function startShooter(V3, app) {
   flyIn = { t0: performance.now(), p0: camera.position.clone(), q0: camera.quaternion.clone() };
   camera.fov = 70; camera.updateProjectionMatrix();
   intro();
-  const perf = q(".sperf"); let perfOn = /[?&]debug\b/.test(location.search), pf = { n: 0, sum: 0, max: 0, t: 0 };
+  const perf = q(".sperf"); let perfOn = /[?&]fps\b/.test(location.search), pf = { n: 0, sum: 0, max: 0, t: 0 };
   perf.hidden = !perfOn;
   function perfTick(now, raw) {
     if (!perfOn || !raw) return;
@@ -1359,7 +1375,7 @@ export function startShooter(V3, app) {
     document.removeEventListener("pointerlockchange", onLock);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("blur", onBlur);
     clearTimeout(toastT); clearInterval(faceT); hoseOn(false); sawOn(false); clearTimeout(awardT);
-    V3.setGame(null); X.flash(null, 0); X.lowTrees(false); if (TOUCH) { X.chunks(null); canvas.style.touchAction = touchWas; } X.clip(saved.near, saved.far);
+    V3.setGame(null); X.flash(null, 0); X.lowTrees(false); if (TOUCH) { leaveFull(); if (vpMeta) vpMeta.content = vpWas; X.chunks(null); canvas.style.touchAction = touchWas; } X.clip(saved.near, saved.far);
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
     scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
