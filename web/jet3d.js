@@ -58,14 +58,21 @@ export function createJet({ scene, x, z, y, mobile = false }) {
         vec2 w2 = mat2(cos(wob), -sin(wob), sin(wob), cos(wob)) * uWind * gst;
         vec3 w = vec3(w2.x, 0.0, w2.y);
         float a = 6.2832 * fract(seed.w * 7.13), r = 0.012 + 0.02 * fract(seed.w * 3.7);
-        vec3 p = vec3(0.0), v = vec3(r * cos(a), 1.0, r * sin(a)) * V0;
+        // exit speed ±7 % so the column has no single apex (a flat cap), and a sideways kick at break-up so the top
+        // opens into a rounded, feathery plume that falls back around the column
+        float v0 = V0 * (0.9 + 0.14 * fract(seed.w * 13.7));
+        vec3 p = vec3(0.0), v = vec3(r * cos(a), 1.0, r * sin(a)) * v0;
         // a crosswind loses the jet height: the column breaks up sooner and is slowed harder (the drag grows with
         // the speed relative to the air), so in a 40 km/h bise it tops out near 100 m instead of 140 m
         float W = length(w2);
         float tbk = seed.y / (1.0 + W / 12.0);
         float t1 = min(age, tbk);
         fly(p, v, t1, vec3(KH, K1 + 0.005 * W, KH), w);              // compact column: leans in the wind
-        if (age > tbk) fly(p, v, age - tbk, vec3(seed.z), w);        // spray
+        if (age > tbk) {                                             // spray
+          float b = 6.2832 * fract(seed.w * 5.31), kick = 1.5 + 5.0 * fract(seed.w * 9.17);
+          v += vec3(cos(b) * kick, 0.0, sin(b) * kick);
+          fly(p, v, age - tbk, vec3(seed.z), w);
+        }
         float spray = step(tbk, age);
         vA = uOn * (p.y > 0.0 ? 1.0 : 0.0) * (1.0 - smoothstep(LIFE * 0.75, LIFE, age)) * (0.4 + 0.4 * (1.0 - spray));
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
