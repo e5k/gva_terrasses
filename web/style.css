@@ -254,8 +254,9 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 /* street shooter on a phone: thumb stick, fire / weapon / pause buttons, smaller minimap */
 .santa.shoot.touch .smap{width:96px;height:96px;right:12px;top:12px}
 .santa.shoot.touch .sbtnbar{display:none}
-/* "Désactiver les Nazis" answer: the arcade banner, wrapped on narrow screens; above the pause card on phones */
-.santa.shoot .sbanner.nazioff{padding:0 16px}
+/* "Désactiver les Nazis" answer: the arcade banner, a bit smaller and lower (clear of the button bar); above the card when paused */
+.santa.shoot .sbanner.nazioff{top:36%;padding:0 16px}
+.santa.shoot .sbanner.nazioff b{font-size:clamp(16px,3.6vw,44px)}
 .santa.shoot .sbanner.nazioff.top{top:6%;z-index:2}
 .santa.shoot.touch .sbar{top:8px;gap:24px}
 .santa.shoot.touch .sbar .scol b{font-size:14px}

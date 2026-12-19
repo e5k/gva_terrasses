@@ -597,7 +597,7 @@ export function startShooter(V3, app) {
   // "Désactiver les Nazis": no such switch. One of two answers at random, as a big arcade banner
   const NAZI_OFF = ["ILS SONT DÉJÀ LÀ\u00a0!", "POUR ÇA, RÉVEILLEZ-VOUS\u00a0!"];
   const naziOff = (cls = "") => banner(NAZI_OFF[Math.floor(Math.random() * NAZI_OFF.length)], "", 2600, `nazioff ${cls}`);
-  q(".snazi").addEventListener("click", e => { e.stopPropagation(); naziOff(); });
+  q(".snazi").addEventListener("click", e => { e.stopPropagation(); naziOff(mode === "play" ? "" : "top"); });
   const touchWas = canvas.style.touchAction;
   if (TOUCH) canvas.style.touchAction = "none";
   if (TOUCH) {
