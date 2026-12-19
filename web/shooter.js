@@ -143,6 +143,15 @@ export function startShooter(V3, app) {
   if (NAT) for (const [a, b, c, d] of CHAIR_LEGS) {      // the Broken Chair: you walk under the seat, not through its legs
     const [x, z] = NAT.chair; fill([[x + a, z + b, x + c, z + b, x + c, z + d, x + a, z + d]], b < 0 ? 12 : 6);
   }
+  // what is drawn in 1840 too and must stay solid there: the cathedral (towers, spire) and the Reformation Wall
+  function pastSolid() {
+    const a = CATHEDRAL.angle * Math.PI / 180, w = (u, v) => [CATHEDRAL.x + u * Math.cos(a) - v * Math.sin(a), CATHEDRAL.z + u * Math.sin(a) + v * Math.cos(a)];
+    const rect = (u0, u1, v0, v1) => [[...w(u0, v0), ...w(u1, v0), ...w(u1, v1), ...w(u0, v1)]];
+    const cat = X.blocks.find(b => isCathedral(b)), out = [];
+    if (cat) out.push([cat[2], 26], [rect(-6.5, 6.5, -21.5, -8.5), 41], [rect(-6.5, 6.5, 9, 22), 41], [rect(-3.5, 3.5, -3.5, 3.5), 70]);
+    if (X.reform) { for (const r of X.reform.moat) out.push([r, 255]); for (const r of X.reform.solid) out.push([r, 9]); }
+    return out;
+  }
   // the time-travel car (timecar.js) swaps in the walk grid of Geneva in 1840 (oldgeneva.js): OCC / BRS. Today's grid
   // starts NZ rows north of the model (Place des Nations strip); the 1840 grid starts at z = 0
   let OCC = occ, BRS = BR;
@@ -803,6 +812,7 @@ export function startShooter(V3, app) {
       <div class="scol"><span class="slab">HI-SCORE</span><b class="shi">000000</b></div>
     </div>
     <canvas class="smap" width="150" height="150"></canvas>
+    <canvas class="sbig" hidden></canvas>
     <div class="sboost" hidden><span class="slab">CAFE TURBO</span><b>60</b></div>
     <div class="shealth"><span class="slab">SANTE</span><span class="sblocks hp">${"<i></i>".repeat(10)}</span></div>
     <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots">${ORDER.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join("")}</span></div>
@@ -940,6 +950,86 @@ export function startShooter(V3, app) {
     g.restore();
     g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
   }
+
+  // the big map (M, or a tap on the minimap): the city round you, north up, with the places worth knowing
+  const bigCv = q(".sbig"), bigG = bigCv.getContext("2d");
+  const ll2s = (lon, lat) => X.lv95ToScene(...toLV95(lon, lat));
+  const PLACES = [                       // today: [label, x, z, colour]
+    ["CYGNES", ...ll2s(6.15460, 46.21028), "#f6f3ea"], ["JET D'EAU", ...ll2s(6.15589, 46.20737), "#7fd0e0"],
+    ["TELESCOPE", ...X.lv95ToScene(2498975, 1119395), "#8fb3c2"],
+    ...COFFEE.map(c => ["CAFE " + c.where, ...ll2s(...c.ll), "#f4f1e8"]),
+  ];
+  if (X.reform) PLACES.push(["BALLONS", 1968.75, 2400, "#edb957"]);
+  if (NAT) PLACES.push(["POLITICIENS", NAT.chair[0], NAT.chair[1], "#b8d4a0"]);
+  let gates = null;                      // 1840: the three gates, from the fortification parts
+  function pastPlaces() {
+    if (!gates && oldData) {
+      const by = new Map();
+      for (const [, , rs, kind, name] of oldData.forts) if (kind === "gate") {
+        const r = rs[0], g = by.get(name) || [0, 0, 0];
+        for (let k = 0; k < r.length; k += 2) { g[0] += r[k]; g[1] += r[k + 1]; g[2]++; }
+        by.set(name, g);
+      }
+      gates = [...by].map(([n, g]) => [n.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""), g[0] / g[2], g[1] / g[2], "#edb957"]);
+    }
+    return [...(gates || []), ["VIEILLE VILLE", 2150, 2330, "#f5e9cf", 1]];
+  }
+  let bigOn = false, bigMode = "play";
+  function bigMap(on) {
+    if (on === bigOn) return;
+    if (on && mode !== "play") return;
+    bigOn = on; bigCv.hidden = !on;
+    if (on) {
+      bigMode = mode; mode = "bigmap"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
+      if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+      drawBig();
+    } else { mode = bigMode; last = 0; if (!TOUCH) canvas.requestPointerLock?.(); }
+  }
+  function drawBig() {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = bigCv.clientWidth * dpr, H = bigCv.clientHeight * dpr;
+    bigCv.width = W; bigCv.height = H;
+    // today: 1.8 km round you; in 1840: you and the walled city (centre 2100/2150) both in view
+    const OT = [2100, 2150], dOT = Math.hypot(pl.x - OT[0], pl.z - OT[1]);
+    const span = past ? clamp(dOT * 2 + 500, 1500, 3200) : 1800, g = bigG, k = Math.min(W, H) / span;      // px per metre
+    const half = [W / k / 2, H / k / 2], c0 = past ? [(pl.x + OT[0]) / 2, (pl.z + OT[1]) / 2] : [pl.x, pl.z];
+    const cx = clamp(c0[0], half[0] - 100, SX - half[0] + 100), cz = clamp(c0[1], half[1] - 100 - (past ? 0 : NZ), SZ - half[1] + 100);
+    const px = x => (x - cx) * k + W / 2, pz = z => (z - cz) * k + H / 2;
+    g.fillStyle = "#031f29"; g.fillRect(0, 0, W, H);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(mapNow, px(0), pz(mapNow === mapBase ? -NZ : 0), mapNow.width * 2 * k, mapNow.height * 2 * k);
+    const fs = Math.round(9 * dpr);
+    g.font = `${fs}px "Press Start 2P", monospace`; g.textBaseline = "middle";
+    const label = (t, x, z, col, big) => {
+      const X0 = px(x), Z0 = pz(z);
+      if (!big) { g.fillStyle = "#031f29"; g.fillRect(X0 - 5 * dpr, Z0 - 5 * dpr, 10 * dpr, 10 * dpr); g.fillStyle = col; g.fillRect(X0 - 3.5 * dpr, Z0 - 3.5 * dpr, 7 * dpr, 7 * dpr); }
+      g.font = `${big ? fs * 1.6 : fs}px "Press Start 2P", monospace`;
+      const w = g.measureText(t).width, tx = big ? X0 - w / 2 : X0 + 9 * dpr;
+      g.fillStyle = "rgba(3,31,41,0.78)"; g.fillRect(tx - 3 * dpr, Z0 - fs * (big ? 1.1 : 0.75), w + 6 * dpr, fs * (big ? 2.2 : 1.5));
+      g.fillStyle = col; g.fillText(t, tx, Z0 + dpr);
+    };
+    for (const e of enemies) { g.fillStyle = "#ff4a2a"; g.fillRect(px(e.x) - 3 * dpr, pz(e.z) - 3 * dpr, 6 * dpr, 6 * dpr); }
+    if (past) {
+      if (oldData) for (const [x, z] of oldData.springs) { g.fillStyle = "#7fd0e0"; g.fillRect(px(x) - 1.5 * dpr, pz(z) - 1.5 * dpr, 3 * dpr, 3 * dpr); }
+      for (const p of pastPlaces()) label(...p);
+    } else {
+      for (const p of PLACES) label(...p);
+      for (const c of cacheMeshes) if (c.id && CACHES.some(o => o.id === c.id) && !c.taken) label(c.name, c.x, c.z, "#f5e9cf");
+      const sk = skate?.dot(); if (sk) label("SKATEPARK", sk.x, sk.z, "#b84e25");
+      if (SN.ok) label("SNIPER", SN.x, SN.z, "#f5e9cf");
+    }
+    if (car) { const c = car.dot(); label(past ? "VOITURE · RETOUR EN 2026" : "VOITURE · 1840", c.x, c.z, "#c3c8cb"); }
+    // you: an arrow along your heading
+    g.save(); g.translate(px(pl.x), pz(pl.z)); g.rotate(yaw); g.scale(dpr, dpr);
+    g.fillStyle = "#031f29"; g.beginPath(); g.moveTo(0, -14); g.lineTo(-10, 10); g.lineTo(10, 10); g.fill();
+    g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(0, -10); g.lineTo(-7, 7); g.lineTo(7, 7); g.fill(); g.restore();
+    g.font = `${fs * 1.3}px "Press Start 2P", monospace`; g.textBaseline = "top";
+    g.fillStyle = "#edb957"; g.fillText(past ? `GENEVE EN 1840` : "GENEVE", 18 * dpr, 18 * dpr);
+    g.font = `${fs}px "Press Start 2P", monospace`; g.fillStyle = "#f5e9cf";
+    g.fillText(TOUCH ? "TOUCHER POUR FERMER" : "M OU ECHAP: FERMER", 18 * dpr, 18 * dpr + fs * 2.2);
+    if (past) g.fillText("ENTREE DE LA VILLE: PAR LES PORTES", 18 * dpr, 18 * dpr + fs * 4);
+  }
+  bigCv.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); bigMap(false); });
+  mapCv.addEventListener("pointerdown", e => { if (mode === "play") { e.preventDefault(); e.stopPropagation(); bigMap(true); } });
 
   // ================================================================ game state
   let mode = "intro";                  // intro | play | pause | over
@@ -1208,7 +1298,7 @@ export function startShooter(V3, app) {
     enemies.length = 0; tracers.length = 0; arrows.length = 0; toSpawn = 0; spawnT = 2.5;
     hoseOn(false); sawOn(false); swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     if (past) {
-      OG ??= makeOldGeneva({ X, THREE, scene, D: oldData, SX, SZ });
+      OG ??= makeOldGeneva({ X, THREE, scene, D: oldData, SX, SZ, solid: pastSolid() });
       OG.enter(); OCC = OG.occ; BRS = OG.BR; mapNow = OG.mapBase;
       past2 ??= pastGrid(); pass = past2.pass; reach = past2.reach;
       kit = { weapon, have: { ...have } };
@@ -1729,6 +1819,8 @@ export function startShooter(V3, app) {
     const down = e.type === "keydown";
     if (skate && mode.startsWith("skate")) { skate.key(e); return; }
     if (car && (mode === "drive" || mode === "carpick")) { car.key(e); if (mode === "drive" && /^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); } return; }
+    if (bigOn) { if (down && (e.code === "KeyM" || e.code === "Escape")) bigMap(false); e.preventDefault(); return; }
+    if (e.code === "KeyM" && down && !e.repeat && mode === "play" && !perch) { bigMap(true); return; }
     if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); else if (mode === "menu") closeMenu(); } e.preventDefault(); return; }
     if (e.code === "KeyP" && down) { perfOn = !perfOn; perf.hidden = !perfOn; return; }
     if (perch && down && !e.repeat && (e.code === "KeyE" || e.code === "KeyZ")) { if (e.code === "KeyE") descend(); else zoomStep(0); return; }
@@ -1752,8 +1844,8 @@ export function startShooter(V3, app) {
   function intro() {
     mode = "intro";
     card(`<h3 class="sjump">SHOOT THE NAZI!</h3><canvas class="sface" width="376" height="134"></canvas>
-      <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
-        : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-8 OU TAB: ARMES"}<br>
+      <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU) · CARTE: TOUCHER LA MINI-CARTE"
+        : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-8 OU TAB: ARMES · M: CARTE"}<br>
       BIERES AUX TERRASSES = SANTE · CAFE CHEZ HORACE ET AU FIX = TURBO · SEPT ARMES CACHEES EN VILLE · UN SNIPER A SAINT-PIERRE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
         ? "<br><span class=\"sfs\">PLEIN ECRAN: PARTAGE > SUR L'ECRAN D'ACCUEIL</span>" : ""}</p>
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
@@ -2037,7 +2129,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, arrows, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;

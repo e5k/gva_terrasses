@@ -286,3 +286,13 @@ Villains only exist in the present; in 1840 the 127 Céard fountains heal +25 (e
   without refetching (run it only once on a file made before open_gates).
 - timecar.js `land()` after each jump: nearest spot (spiral to 160 m, 4 headings) that is open ground (`code 0`) on the
   shooter's reach grid, where the car fits and 16 m ahead is clear; else back to the Plaine spot. Speed halves if moved.
+
+## Big map + 1840 invisible walls (2026-12-19, branch bigmap)
+- M (or a tap on the minimap) opens a full-screen map (`bigMap`/`drawBig` in shooter.js, mode "bigmap" freezes the game; M/Esc/tap
+  closes). Today: 1.8 km round you with labelled spots (car, sniper, skatepark, swans, Jet d'eau, telescope, balloons, politicians,
+  coffee, amp / jet / Les Paul until taken). 1840: you and the walled city, the three gates, fountains, "VIEILLE VILLE".
+- 1840 invisible walls: fortification prisms had one flat top from their lowest point, so on the old-town hill they were buried
+  under today's ground but still solid. `tools/oldgeneva.py fit_forts()` cuts sloped parts every 8 m and adds a 6th entry
+  `lift` (2.5 m); view3d.js `prisms()` drapes such tops over the ground. `python tools/oldgeneva.py --fit` re-seats an existing
+  file. The covered way ("covert") is now a walkable grass bank (not extruded, not in the walk grid). Saint-Pierre and the
+  Reformation Wall are solid in 1840 too (`pastSolid()` -> makeOldGeneva `solid`).

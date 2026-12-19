@@ -44,7 +44,7 @@ function filler(arr, w, h, cell) {
   };
 }
 
-export function makeOldGeneva({ X, THREE, scene, D, SX, SZ }) {
+export function makeOldGeneva({ X, THREE, scene, D, SX, SZ, solid = [] }) {
   const toonC = color => new THREE.MeshToonMaterial({ color, gradientMap: X.ramp });
   const { W, H, R, Z: Z0, cls: CL0 } = X.grid;
   // ---------------------------------------------------------------- the ground of 1840 (4 m lite grid)
@@ -55,7 +55,7 @@ export function makeOldGeneva({ X, THREE, scene, D, SX, SZ }) {
     for (const r of D.outer) { fc(r, 6); fb(r, 1); }
     for (const r of D.inner) { fc(r, 7); fb(r, 1); }
     for (const r of D.ditches) { fc(r, 8); fb(r, 1); }
-    for (const [, , r] of D.forts) { fc(r, 8); fb(r, 1); }
+    for (const [, , r, kind] of D.forts) { fc(r, kind === "covert" ? 5 : 8); fb(r, 1); }   // the covered way: a grass bank
     for (const [, , r] of D.houses) fb(r, 1);
     // today's water that was dry land in 1840 (quays moved, islands): raise it to the bank
     for (let i = 0; i < CL0.length; i++) if (CL0[i] === 3) Z[i] = 37350;
@@ -70,7 +70,8 @@ export function makeOldGeneva({ X, THREE, scene, D, SX, SZ }) {
     const f = filler(occ, SX, SZ, 1);
     for (const r of D.water) f(r, 255);
     for (const [b, t, r] of D.houses) f(r, Math.max(1, Math.min(180, Math.round(t - b))));
-    for (const [b, t, r] of D.forts) f(r, Math.max(1, Math.min(180, Math.round(t - b))));
+    for (const [b, t, r, kind] of D.forts) if (kind !== "covert") f(r, Math.max(1, Math.min(180, Math.round(t - b))));
+    for (const [r, v] of solid) f(r, v);            // what stands in both eras (Saint-Pierre, the Reformation Wall)
     for (const [b, t, r] of D.bridges.slice(0, 74)) { BR.push([b, t]); f(r, 181 + BR.length - 1); }
   }
   // minimap of 1840 (2 m a pixel, same colours as the shooter's)
@@ -90,7 +91,7 @@ export function makeOldGeneva({ X, THREE, scene, D, SX, SZ }) {
   function build() {
     const parts = [];
     parts.push(X.prisms(D.houses, COL.wall, COL.roof));
-    const kinds = { masonry: ["wall", "gate", "tower"], earth: ["bastion", "outwork", "covert"] };
+    const kinds = { masonry: ["wall", "gate", "tower"], earth: ["bastion", "outwork"] };
     parts.push(X.prisms(D.forts.filter(f => kinds.masonry.includes(f[3])), COL.stone, COL.slate));
     parts.push(X.prisms(D.forts.filter(f => kinds.earth.includes(f[3])), COL.stone, COL.grass));
     parts.push(X.prisms(D.bridges, COL.deck, COL.deck));

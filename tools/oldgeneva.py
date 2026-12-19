@@ -123,6 +123,32 @@ def open_gates(out, ground_at):
     out["forts"] = nf
 
 
+def fit_forts(out, ground_at):
+    """The fortifications stand on today's ground (lite 4 m grid), which climbs ~30 m from the lake to the old town: a
+    prism with one flat top drawn from the lowest point of a long rampart was buried on the hill side, an invisible
+    wall in the game. Parts on a slope (> 2.5 m of ground between their lowest and highest point) get their outline
+    cut every 8 m and a 6th entry, `lift` = 2.5 m: view3d.js prisms() then drapes their top at least that high over
+    the ground at each vertex. The covered way (an earth bank) is left as it is: oldgeneva.js draws it as grass on the
+    ground and lets you walk on it."""
+    n = 0
+    for f in out["forts"]:
+        b, t, rs, kind = f[:4]
+        if kind == "covert":
+            continue
+        p = scene_poly(rs)
+        x0, z0, x1, z1 = p.bounds
+        xs, zs = np.meshgrid(np.arange(x0 + 1, x1, 2.0), np.arange(z0 + 1, z1, 2.0))
+        ins = shapely.contains_xy(p, xs, zs)
+        g = np.array([ground_at(x, z) for x, z in np.vstack([np.asarray(p.exterior.coords), np.c_[xs[ins], zs[ins]]])])
+        if g.max() - g.min() < 2.5:
+            continue
+        q = shapely.segmentize(p, 8.0)
+        f[2] = [[v for x, z in np.asarray(r.coords)[:-1] for v in (round(x, 1), round(z, 1))] for r in [q.exterior, *q.interiors]]
+        f[:] = f[:5] + [2.5]
+        n += 1
+    print(f"fortifications: {n} of {len(out['forts'])} parts on a slope, draped over the ground")
+
+
 def main():
     lm = json.loads((WEB / "3dlite" / "meta.json").read_text())
     fm = json.loads((WEB / "3d" / "meta.json").read_text())
@@ -226,6 +252,7 @@ def main():
     out = {"year": YEAR, "houses": houses, "forts": forts, "bridges": bridges, "water": water, "ditches": ditches,
            "inner": inner, "outer": outer, "springs": springs}
     open_gates(out, lambda x, z: float(g_at(x0 + x, y0 - z)))
+    fit_forts(out, lambda x, z: float(g_at(x0 + x, y0 - z)))
     (WEB / "3dlite" / "old1840.json").write_text(json.dumps(out, separators=(",", ":")))
     print(f"{len(houses)} houses ({kept} with their LiDAR roof), {len(forts)} fortification parts, {len(bridges)} bridges,"
           f" {len(water)} water, {len(ditches)} ditches, {len(inner)}+{len(outer)} street polys, {len(springs)} fountains/wells")
@@ -233,12 +260,15 @@ def main():
 
 if __name__ == "__main__":
     import sys
-    if "--gates" in sys.argv:      # only re-cut the gates in an existing old1840.json made before open_gates
+    if "--gates" in sys.argv or "--fit" in sys.argv:   # re-cut the gates / re-seat the forts of an existing old1840.json
         lm = json.loads((WEB / "3dlite" / "meta.json").read_text())
         gr = np.fromfile(WEB / "3dlite" / "dsm.bin", dtype="<u2").reshape(lm["h"], lm["w"]) * lm["scale"] + lm["base"]
         f = WEB / "3dlite" / "old1840.json"
         out = json.loads(f.read_text())
-        open_gates(out, lambda x, z: float(gr[min(lm["h"] - 1, max(0, int(z / lm["res"]))), min(lm["w"] - 1, max(0, int(x / lm["res"])))]))
+        at = lambda x, z: float(gr[min(lm["h"] - 1, max(0, int(z / lm["res"]))), min(lm["w"] - 1, max(0, int(x / lm["res"])))])
+        if "--gates" in sys.argv:
+            open_gates(out, at)
+        fit_forts(out, at)
         f.write_text(json.dumps(out, separators=(",", ":")))
     else:
         main()

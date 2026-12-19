@@ -327,3 +327,5 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .sdown{display:none;position:absolute;left:50%;bottom:104px;transform:translateX(-50%)}
 .santa.shoot.perched .sdown{display:block}
 .santa.shoot.touch .sdown{bottom:calc(104px + env(safe-area-inset-bottom));font-size:12px;padding:12px 14px}
+.santa.shoot .sbig{position:absolute;inset:0;width:100%;height:100%;z-index:30;cursor:pointer;image-rendering:pixelated;background:#031f29}
+.santa.shoot .smap{pointer-events:auto;cursor:pointer}

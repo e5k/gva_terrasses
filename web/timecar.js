@@ -223,7 +223,7 @@ export function startTimecar(o) {
     o.jump();                                         // the city changes under the wheels
     land();
     place();
-    o.banner(o.past() ? `GENEVE · ${o.year}` : "GENEVE · 2026", o.past() ? "LES SAVOYARDS ATTAQUENT!" : "RETOUR AU PRESENT", 3200, "rocket");
+    o.banner(o.past() ? `GENEVE · ${o.year}` : "GENEVE · 2026", o.past() ? "LES SAVOYARDS ATTAQUENT! · M: CARTE" : "RETOUR AU PRESENT", 3200, "rocket");
     hudUp();
   }
   function trails(dt) {

@@ -327,29 +327,32 @@ export async function create(container, opts) {
       const P = [], L = [], K = [], wc = new THREE.Color(color), rc = roof ? new THREE.Color(roof) : null;
       const paint = (n, c) => { if (rc) for (let q = 0; q < n; q++) K.push(c.r, c.g, c.b); };
       const v2 = fl => Array.from({ length: fl.length / 2 }, (_, k) => new THREE.Vector2(fl[2 * k], fl[2 * k + 1]));
-      for (const [b, t, rr] of list) {
+      for (const [b, t0, rr, , , lift] of list) {
+        // a 6th entry `lift` drapes the top over the ground: at least `lift` m above it at every outline vertex (ramparts
+        // on a slope, oldgeneva.js); otherwise one flat top at t
+        const t = lift ? (x, z) => Math.max(t0, groundAt(x, z) + lift) : () => t0;
         const outer = v2(rr[0]), holes = rr.slice(1).map(v2);
         if (THREE.ShapeUtils.isClockWise(outer)) outer.reverse();
         for (const h of holes) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
         for (const f of THREE.ShapeUtils.triangulateShape(outer, holes)) {      // roof
           const all = outer.concat(...holes);
-          for (const i of [f[0], f[2], f[1]]) P.push(all[i].x, t, all[i].y);
+          for (const i of [f[0], f[2], f[1]]) P.push(all[i].x, t(all[i].x, all[i].y), all[i].y);
           paint(3, rc);
         }
         for (const ring of [outer, ...holes]) for (let k = 0; k < ring.length; k++) {   // walls
-          const a = ring[k], c = ring[(k + 1) % ring.length];
-          P.push(a.x, b, a.y, c.x, b, c.y, c.x, t, c.y, a.x, b, a.y, c.x, t, c.y, a.x, t, a.y); paint(6, wc);
-          L.push(a.x, t, a.y, c.x, t, c.y);                                            // roof edge
+          const a = ring[k], c = ring[(k + 1) % ring.length], ta = t(a.x, a.y), tc = t(c.x, c.y);
+          P.push(a.x, b, a.y, c.x, b, c.y, c.x, tc, c.y, a.x, b, a.y, c.x, tc, c.y, a.x, ta, a.y); paint(6, wc);
+          L.push(a.x, ta, a.y, c.x, tc, c.y);                                          // roof edge
           const len = Math.hypot(c.x - a.x, c.y - a.y), ns = simple ? 1 : Math.max(1, Math.ceil(len / R));   // base edge, on the ground
           for (let q = 0; q < ns; q++) {
             const x1 = a.x + (c.x - a.x) * q / ns, z1 = a.y + (c.y - a.y) * q / ns;
             const x2 = a.x + (c.x - a.x) * (q + 1) / ns, z2 = a.y + (c.y - a.y) * (q + 1) / ns;
-            L.push(x1, Math.min(t, Math.max(b, groundAt(x1, z1)) + 0.2), z1, x2, Math.min(t, Math.max(b, groundAt(x2, z2)) + 0.2), z2);
+            L.push(x1, Math.min(t(x1, z1), Math.max(b, groundAt(x1, z1)) + 0.2), z1, x2, Math.min(t(x2, z2), Math.max(b, groundAt(x2, z2)) + 0.2), z2);
           }
           const p = ring[(k + ring.length - 1) % ring.length];                         // corner if the wall turns
           const u = Math.atan2(a.y - p.y, a.x - p.x), w = Math.atan2(c.y - a.y, c.x - a.x);
           const turn = Math.abs(Math.atan2(Math.sin(w - u), Math.cos(w - u)));
-          if (turn > 0.35) L.push(a.x, Math.max(b, groundAt(a.x, a.y)), a.y, a.x, t, a.y);
+          if (turn > 0.35) L.push(a.x, Math.max(b, groundAt(a.x, a.y)), a.y, a.x, ta, a.y);
         }
       }
       const g = new THREE.BufferGeometry();
