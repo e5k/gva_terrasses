@@ -23,6 +23,11 @@ const CLS = [                           // vertex colours per class
   [0.20, 0.52, 0.47],   // vegetation: teal
   [0.03, 0.17, 0.21],   // water: deep teal (SITG cadastral water surfaces)
   [0.84, 0.80, 0.73],   // bridge deck: paving, a touch lighter than the ground
+  // Geneva in 1840 (oldgeneva.js, the shooter's time-travel car)
+  [0.55, 0.62, 0.44],   // 5 meadow, gardens
+  [0.80, 0.72, 0.56],   // 6 dirt roads and open ground outside the walls
+  [0.72, 0.69, 0.64],   // 7 streets inside the walls
+  [0.44, 0.54, 0.38],   // 8 fortification ditches and glacis
 ];
 const PIN = { sun: "#edb957", shade: "#406891", off: "#596572" };
 
@@ -84,7 +89,9 @@ export async function create(container, opts) {
   // flat jetties in the lake (tools/decks.py): the 4 m ground turns them into jagged ridges, so they are drawn as
   // slabs like the bridge decks; the street shooter walks on them too
   const DK = LITE ? await get("decks.json", "json").catch(() => []) : [], BRd = LITE ? BR.concat(DK) : BR;
-  const Z = new Uint16Array(dsmBuf), CL = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
+  const ZG = new Uint16Array(dsmBuf), CLG = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
+  // the time-travel car (shooter) swaps in another ground (heights + classes) for Geneva in 1840: setEra()
+  let Z = ZG, CL = CLG, era = null;
   const R = meta.res || 1;                 // metres per grid cell (1 m LiDAR surface, 4 m smooth ground in lite)
   const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
   const scenePos = (lon, lat) => { const [e, n] = toLV95(lon, lat); return [e - meta.x0, meta.y0 - n]; };
@@ -99,7 +106,7 @@ export async function create(container, opts) {
   // Plainpalais skatepark (skatepark.js): the bowls from the 1 m LiDAR, cut into the smooth lite ground
   const SKP = LITE ? await get("skatepark.json", "json").catch(() => null) : null;
   const park = SKP && buildSkatepark(THREE, SKP, groundAt0, { colourAt: (x, z) => CLS[CL[Math.min(H - 1, Math.max(0, Math.floor(z / R))) * W + Math.min(W - 1, Math.max(0, Math.floor(x / R)))]] || CLS[0] });
-  const groundAt = park ? (x, z) => park.heightAt(x, z) ?? groundAt0(x, z) : groundAt0;
+  const groundAt = park ? (x, z) => (era ? null : park.heightAt(x, z)) ?? groundAt0(x, z) : groundAt0;
 
   // ---------------------------------------------------------------- renderer / scene
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -247,7 +254,7 @@ export async function create(container, opts) {
       const c = Math.min(W - 1, c0 + i * step), r = Math.min(H - 1, r0 + j * step), k = (j * n + i) * 3;
       let h = Z[r * W + c] * sc;
       if (step > 1) for (let dr = 0; dr < step && r + dr < H; dr++) for (let dc = 0; dc < step && c + dc < W; dc++) h = Math.max(h, Z[(r + dr) * W + c + dc] * sc);
-      pos[k] = (c + 0.5) * R; pos[k + 1] = park ? park.sink(pos[k], pos[k + 2] = (r + 0.5) * R, h) : h; pos[k + 2] = (r + 0.5) * R;
+      pos[k] = (c + 0.5) * R; pos[k + 1] = park && !era ? park.sink(pos[k], pos[k + 2] = (r + 0.5) * R, h) : h; pos[k + 2] = (r + 0.5) * R;
       const cc = CLS[CL[r * W + c]] || CLS[0];
       col[k] = cc[0]; col[k + 1] = cc[1]; col[k + 2] = cc[2];
     }
@@ -296,8 +303,11 @@ export async function create(container, opts) {
   // the outline of Saint-Pierre is kept in BL (walking, roofAt) but not drawn: cathedral.js draws it in detail
   const BLd = LITE ? BL.filter(b => !isCathedral(b)) : [];
   if (LITE) {
-    function prisms(list, color, simple) {   // simple: one straight base edge per wall (the game's cut copy)        // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry
-      const P = [], L = [];
+    // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry. simple: one straight base edge per wall (the
+    // game's cut copy); roof: another colour for the roofs (vertex colours), walls in `color`
+    function prisms(list, color, simple, roof) {
+      const P = [], L = [], K = [], wc = new THREE.Color(color), rc = roof ? new THREE.Color(roof) : null;
+      const paint = (n, c) => { if (rc) for (let q = 0; q < n; q++) K.push(c.r, c.g, c.b); };
       const v2 = fl => Array.from({ length: fl.length / 2 }, (_, k) => new THREE.Vector2(fl[2 * k], fl[2 * k + 1]));
       for (const [b, t, rr] of list) {
         const outer = v2(rr[0]), holes = rr.slice(1).map(v2);
@@ -306,10 +316,11 @@ export async function create(container, opts) {
         for (const f of THREE.ShapeUtils.triangulateShape(outer, holes)) {      // roof
           const all = outer.concat(...holes);
           for (const i of [f[0], f[2], f[1]]) P.push(all[i].x, t, all[i].y);
+          paint(3, rc);
         }
         for (const ring of [outer, ...holes]) for (let k = 0; k < ring.length; k++) {   // walls
           const a = ring[k], c = ring[(k + 1) % ring.length];
-          P.push(a.x, b, a.y, c.x, b, c.y, c.x, t, c.y, a.x, b, a.y, c.x, t, c.y, a.x, t, a.y);
+          P.push(a.x, b, a.y, c.x, b, c.y, c.x, t, c.y, a.x, b, a.y, c.x, t, c.y, a.x, t, a.y); paint(6, wc);
           L.push(a.x, t, a.y, c.x, t, c.y);                                            // roof edge
           const len = Math.hypot(c.x - a.x, c.y - a.y), ns = simple ? 1 : Math.max(1, Math.ceil(len / R));   // base edge, on the ground
           for (let q = 0; q < ns; q++) {
@@ -325,13 +336,17 @@ export async function create(container, opts) {
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+      if (rc) g.setAttribute("color", new THREE.Float32BufferAttribute(K, 3));
       g.computeVertexNormals(); g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ color, gradientMap: ramp, side: THREE.DoubleSide,
+      const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ color: rc ? 0xffffff : color, vertexColors: !!rc, gradientMap: ramp, side: THREE.DoubleSide,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));   // faces back a hair so edges win
       m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
       const eg = new LineSegmentsGeometry(); eg.setPositions(L);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
-      return { m, e };
+      return { m, e, dispose() {
+        scene.remove(m, e); g.dispose(); m.material.dispose(); eg.dispose();
+        const i = pickExtra.indexOf(m); if (i >= 0) pickExtra.splice(i, 1); layersDirty = true;
+      } };
     }
     lite.prisms = prisms;
     lite.full = [prisms(BLd, new THREE.Color(...CLS[1])), prisms(BRd, new THREE.Color(...CLS[4]))];
@@ -939,8 +954,8 @@ export async function create(container, opts) {
         if (!LITE) return;
         const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 8) if (Math.hypot(o[k] - c.cx, o[k + 1] - c.cz) < c.radius) return true; return false; };
         if (on && !lite.cut) lite.cut = [lite.prisms(BLd.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BRd.filter(near), new THREE.Color(...CLS[4]), true)];
-        for (const p of lite.full) p.m.visible = p.e.visible = !on;
-        for (const p of lite.cut || []) p.m.visible = p.e.visible = on;
+        for (const p of lite.full) p.m.visible = p.e.visible = !on && !era;
+        for (const p of lite.cut || []) p.m.visible = p.e.visible = on && !era;
         lite.forest.crop(c);
         layersDirty = true;
       },
@@ -949,7 +964,7 @@ export async function create(container, opts) {
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
       // street shooter (shooter.js): raw building / bridge outlines, terraces, the class grid, and the camera clip
       // planes (first person needs a near plane in centimetres; the ink pass reads the same near/far)
-      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park,
+      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CLG, Z: ZG, sc }, skatepark: park,
       clip(near, far) {
         camera.near = near; camera.far = far; camera.updateProjectionMatrix();
         inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);
@@ -969,12 +984,31 @@ export async function create(container, opts) {
           });
         }
         lite.forest?.crop(c ? { cx: c.cx, cz: c.cz, radius: c.radius + 180 } : null);
-        if (lite.chunks) for (const ch of lite.chunks) ch.p.m.visible = ch.p.e.visible = !!c && Math.hypot(ch.cx - c.cx, ch.cz - c.cz) < c.radius + 180;
-        for (const p of lite.full) p.m.visible = p.e.visible = !c;
+        if (lite.chunks) for (const ch of lite.chunks) ch.p.m.visible = ch.p.e.visible = !era && !!c && Math.hypot(ch.cx - c.cx, ch.cz - c.cz) < c.radius + 180;
+        for (const p of lite.full) p.m.visible = p.e.visible = !c && !era;
         const tileR = TILE * R * 0.71;
         for (const t of tiles) t.m.visible = !c || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
         layersDirty = true;
       },
+      // Geneva in another year (oldgeneva.js): e = { Z, CL } ground heights (cm) and classes on the lite grid; today's
+      // buildings, bridges, trees, skatepark and Jet d'eau are hidden (the cathedral stays). setEra(null) = today.
+      setEra(e) {
+        if (!LITE || !!e === !!era) return;
+        era = e || null; Z = era ? era.Z : ZG; CL = era ? era.CL : CLG;
+        const show = !era;
+        for (const p of [...lite.full, ...(lite.cut || []), ...(lite.chunks || []).map(c => c.p)]) {
+          if (!show) { p.wasVis = p.m.visible; p.m.visible = p.e.visible = false; } else if (p.wasVis !== undefined) { p.m.visible = p.e.visible = p.wasVis; delete p.wasVis; }
+        }
+        if (lite.forest) lite.forest.group.visible = show;
+        if (lite.park) lite.park.m.visible = lite.park.e.visible = show;
+        if (park) park.group.visible = show;
+        if (jet) { if (!show) { jet.was = jet.points.visible; jet.setOn(false); } else if (jet.was !== undefined) { jet.setOn(jet.was); delete jet.was; } }
+        for (const t of tiles) { for (const g of Object.values(t.geoms)) g?.dispose?.(); t.geoms = {}; t.lod = 0; }
+        updateLOD(); pumpLOD(1e4); layersDirty = true;
+      },
+      lite: LITE,
+      prisms: (list, color, roof) => lite.prisms(list, color, false, roof),
+      ramp, CLS,
       shadowSize(n) { if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
       // low-poly tree crowns (street level: trees were 60 % of the triangles)
       lowTrees(on) { lite.forest?.setLow(on); },

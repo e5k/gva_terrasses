@@ -210,3 +210,28 @@ writes web/data/3dlite/decks.json: SITG cadastral hard surfaces / sand, landing 
 ≥ 30 % over 4 m water cells, as flat slabs at the 30th percentile of the 1 m DSM (clamped 372.9–375 m). view3d.js draws them
 with the bridges (paving colour) and exposes `gameCtx().decks`; shooter.js fills them into the walk grid before the
 buildings (cabins stay solid), one bridge code per 0.25 m height. Rerun after a rebuild of the 3D data.
+
+## Time-travel car and Geneva in 1840 (2026-12-19, branch old-geneva)
+Inside the street shooter (drawn model only). A stainless-steel gull-wing coupé (`web/timecar.js`, generic, no film
+names) is parked on the Plaine de Plainpalais (scene 1630/2900, nose north). Walking up to it offers a card; driving is
+third person (W gas, S brake/reverse, A/D steer, E/Esc out when stopped; touch: < > FREIN GAZ SORTIR). Holding 100 km/h
+for 0.35 s discharges the coil: white flash, flame trails, and the city flips between today and 1840 (and back).
+Villains only exist in the present; in 1840 the 127 Céard fountains heal +25 (each once a minute).
+- `tools/oldgeneva.py` (shapely, needs vector.sitg.ge.ch) writes `web/data/3dlite/old1840.json` from the SITG heritage
+  layers: DPS_CEARD_BATIMENT (Céard plan 1837-1840, walled city only; slivers < 6 m² and the cathedral outline dropped),
+  DPS_CEARD_EAU (1840 lake/Rhône/Arve shore + flooded ditches), DPS_CEARD_VOIRIE (streets inside, roads/open ground
+  outside), DPS_CEARD_EAU_POTABLE (fountains, wells, pumps), DPS_FORTIFICATIONS (PERIODE_AFFICH 1728, minus parts with
+  DATE_FIN <= 1840). Houses still standing (>= 70 % under a modern outline) keep their LiDAR roof, others 13.5-17.5 m
+  (sheds 6 m). Fortification heights are nominal (walls 9, bastions 8+, outworks 5, covered way 1.5, gates 13, towers 16).
+  1840 bridges = streets over the 1840 water (deck 374.6 m). Ring direction in these layers is unreliable: a ring inside
+  another ring is a hole. Outside the walls the Céard plan has no buildings, so the countryside is meadows + random trees.
+- `web/oldgeneva.js`: era ground (copy of the lite Z/CL: classes 5 meadow, 6 roads, 7 inner streets, 8 ditches; 1840
+  water at 369.02 m, today's water that was dry raised to 373.5 m), the 1 m walk grid with the shooter's codes, the 1840
+  minimap, and the meshes (houses with terracotta roofs, stone ramparts with grass tops, bridges, fountains, ~5000 trees).
+- `view3d.js` gameCtx: `setEra({Z, CL} | null)` swaps the ground grids, rebuilds the terrain tiles and hides today's
+  buildings/bridges/decks, forest, skatepark and Jet d'eau (the cathedral stays); `groundAt` ignores the skatepark in an
+  era. `prisms(list, color, roof)` draws extruded outlines with a separate roof colour (returns {m, e, dispose}).
+  `grid` now also carries the raw ground `Z` and `sc`.
+- shooter.js: `OCC`/`BRS` are the live walk grid and bridge list (swapped by `timeJump()`), mode "drive"/"carpick" like
+  the skate modes. Debug: `?mode=shoot&debug` -> `__shoot.car` (choose('drive'), setInput('gas', true), teleport,
+  leave, debug), `__shoot.timeJump()`, `__shoot.past()`.
