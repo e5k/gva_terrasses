@@ -81,6 +81,9 @@ export async function create(container, opts) {
   const LITE = meta.style === "lite";
   const [dsmBuf, clsBuf, T3, BL, BR, TR] = await Promise.all([get("dsm.bin"), get("cls.bin"), get("terraces3d.json", "json"),
     ...(LITE ? [get("blocks.json", "json"), get("bridges.json", "json"), get("forest.json", "json").catch(() => get("trees.json", "json").then(fromPeaks))] : [])]);
+  // flat jetties in the lake (tools/decks.py): the 4 m ground turns them into jagged ridges, so they are drawn as
+  // slabs like the bridge decks; the street shooter walks on them too
+  const DK = LITE ? await get("decks.json", "json").catch(() => []) : [], BRd = LITE ? BR.concat(DK) : BR;
   const Z = new Uint16Array(dsmBuf), CL = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
   const R = meta.res || 1;                 // metres per grid cell (1 m LiDAR surface, 4 m smooth ground in lite)
   const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
@@ -331,7 +334,7 @@ export async function create(container, opts) {
       return { m, e };
     }
     lite.prisms = prisms;
-    lite.full = [prisms(BLd, new THREE.Color(...CLS[1])), prisms(BR, new THREE.Color(...CLS[4]))];
+    lite.full = [prisms(BLd, new THREE.Color(...CLS[1])), prisms(BRd, new THREE.Color(...CLS[4]))];
     // Saint-Pierre cathedral (cathedral.js): drawn in detail instead of its extruded outline, in every mode
     if (BLd.length < BL.length) {
       const cat = buildCathedral();
@@ -935,7 +938,7 @@ export async function create(container, opts) {
         for (const t of tiles) t.m.visible = !on || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
         if (!LITE) return;
         const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 8) if (Math.hypot(o[k] - c.cx, o[k + 1] - c.cz) < c.radius) return true; return false; };
-        if (on && !lite.cut) lite.cut = [lite.prisms(BLd.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BR.filter(near), new THREE.Color(...CLS[4]), true)];
+        if (on && !lite.cut) lite.cut = [lite.prisms(BLd.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BRd.filter(near), new THREE.Color(...CLS[4]), true)];
         for (const p of lite.full) p.m.visible = p.e.visible = !on;
         for (const p of lite.cut || []) p.m.visible = p.e.visible = on;
         lite.forest.crop(c);
@@ -946,7 +949,7 @@ export async function create(container, opts) {
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
       // street shooter (shooter.js): raw building / bridge outlines, terraces, the class grid, and the camera clip
       // planes (first person needs a near plane in centimetres; the ink pass reads the same near/far)
-      blocks: BL, bridges: BR, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park,
+      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park,
       clip(near, far) {
         camera.near = near; camera.far = far; camera.updateProjectionMatrix();
         inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);
@@ -957,7 +960,7 @@ export async function create(container, opts) {
         if (!LITE) return;
         if (c && !lite.chunks) {
           const S = 250, groups = new Map(), key = (x, z) => `${Math.floor(x / S)},${Math.floor(z / S)}`;
-          for (const [list, ci] of [[BLd, 1], [BR, 4]]) for (const b of list) {
+          for (const [list, ci] of [[BLd, 1], [BRd, 4]]) for (const b of list) {
             const k = key(b[2][0][0], b[2][0][1]) + ":" + ci; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b);
           }
           lite.chunks = [...groups].map(([k, list]) => {

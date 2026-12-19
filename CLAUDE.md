@@ -202,3 +202,11 @@ on touch) near one = a wish (+500, fireball +2000) with a Geneva wish. E / Esc /
 blanket at the game's previous time. Hooks in shooter.js: createStargaze(...) after `best0`, `if (SG.tick(dt, now)) return;`
 in tick, `SG.mapDot(dot)` in drawMap, `SG.dispose()` in stop. view3d gameCtx exposes `sky` and `clock()`.
 Debug: `?mode=shoot&debug` -> `__shoot.stars.enter()`, `.spawnMeteor()`, `.bodies()`, `.aimAt(dir)`.
+
+## Flat jetties (2026-12-19)
+The 4 m smooth ground turned thin jetties in the lake into jagged ridges half under water (Bains des Pâquis, the
+Pâquis breakwater), and the shooter could not walk on them. `tools/decks.py` (numpy + shapely, needs vector.sitg.ge.ch)
+writes web/data/3dlite/decks.json: SITG cadastral hard surfaces / sand, landing stages and breakwaters in the Rade that lie
+≥ 30 % over 4 m water cells, as flat slabs at the 30th percentile of the 1 m DSM (clamped 372.9–375 m). view3d.js draws them
+with the bridges (paving colour) and exposes `gameCtx().decks`; shooter.js fills them into the walk grid before the
+buildings (cabins stay solid), one bridge code per 0.25 m height. Rerun after a rebuild of the 3D data.

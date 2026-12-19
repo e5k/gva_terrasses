@@ -25,10 +25,6 @@ const SPOTS = [
   { where: "LE FIX", ll: [6.147181, 46.219344] }, { where: "L'ALHAMBRA", lv: [2500265, 1117634] },
   { where: "LES PAQUIS", ll: [6.14805, 46.21055] },
 ];
-// the jetty of the Bains des Pâquis as a flat walkable deck: points in m (east, south) from JETTY_REF, from the quai out
-const JETTY_REF = [6.15395, 46.21015];
-const JETTY = [[-84, -101], [-66, -101], [-40, -81], [-10, -57], [11, -39], [41, -21], [71, 0], [110, 18], [190, 21]];
-const JETTY_TOP = 373.3;                             // m: the quai is ~373.9, the outer jetty ~373.0-373.9
 const MELEE = ["hammer", "bat", "saw", "katana"];
 const ORDER = ["pistol", "amp", "jet", ...MELEE];
 const EYE = 1.65, BODY_R = 0.4, WALK = 6, RUN = 11;  // m, m/s
@@ -90,28 +86,15 @@ export function startShooter(V3, app) {
     const cr = Math.min(H - 1, Math.floor(r / R)) * W;
     for (let c = 0; c < SX; c++) if (cls[cr + Math.min(W - 1, Math.floor(c / R))] === 3) occ[r * SX + c] = 255;
   }
-  for (const [base, top, rings] of X.blocks) fill(rings, clamp(Math.round(top - base), 1, 180));
-  const BR = X.bridges.slice(0, 73);
-  BR.forEach(([, , rings], i) => fill(rings, 181 + i));
-  // the jetty of the Bains des Pâquis: in the 4 m ground model it is a thin, bumpy strip half in the water (and the
-  // entrance footbridge stands 2.7 m up), so you could not walk out to it. A flat 5 m deck along its line, drawn too,
-  // is one more "bridge": walkable at JETTY_TOP, over the water, streets and the footbridge (never through a cabin).
-  const [jx, jz] = X.lv95ToScene(...toLV95(...JETTY_REF));
-  const jetty = JETTY.map(([dx, dz]) => [jx + dx, jz + dz]), JW = 5;
-  BR.push([JETTY_TOP - 4.5, JETTY_TOP, []]);
-  {
-    const id = 181 + BR.length - 1;
-    for (let k = 1; k < jetty.length; k++) {
-      const [ax, az] = jetty[k - 1], [bx, bz] = jetty[k], L2 = (bx - ax) ** 2 + (bz - az) ** 2;
-      for (let r = Math.floor(Math.min(az, bz) - JW); r <= Math.ceil(Math.max(az, bz) + JW); r++) for (let c = Math.floor(Math.min(ax, bx) - JW); c <= Math.ceil(Math.max(ax, bx) + JW); c++) {
-        if (c < 0 || r < 0 || c >= SX || r >= SZ) continue;
-        const x = c + 0.5, z = r + 0.5, t = clamp(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / L2, 0, 1);
-        if (Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z) > JW / 2) continue;
-        const v = occ[r * SX + c]; if (v >= 1 && v <= 180) continue;
-        occ[r * SX + c] = id;
-      }
-    }
+  // flat jetties (tools/decks.py) go in before the buildings, so the cabins on them stay solid; one bridge code per
+  // deck height (there are only 74 codes for bridges and decks together)
+  const BR = X.bridges.slice(0, 70), byTop = new Map();
+  for (const [, top, rings] of X.decks || []) { const t = Math.round(top * 4) / 4; byTop.set(t, (byTop.get(t) || []).concat([rings])); }
+  for (const [t, list] of [...byTop].sort((a, b) => b[1].length - a[1].length).slice(0, 74 - BR.length)) {
+    const i = BR.length; BR.push([t - 4, t, []]); for (const rings of list) fill(rings, 181 + i);
   }
+  for (const [base, top, rings] of X.blocks) fill(rings, clamp(Math.round(top - base), 1, 180));
+  X.bridges.slice(0, 70).forEach(([, , rings], i) => fill(rings, 181 + i));
   const code = (x, z) => (x < 0 || z < 0 || x >= SX || z >= SZ) ? 255 : occ[(z | 0) * SX + (x | 0)];
   const walk = c => c === 0 || (c > 180 && c < 255);
   const free = (x, z) => walk(code(x, z));
@@ -312,18 +295,6 @@ export function startShooter(V3, app) {
     mats.push(m); return m;
   }
   const vMat = toon();
-  // the jetty deck (see the walk grid above): pale concrete slabs from the water up to JETTY_TOP
-  const deck = new THREE.Group(), deckMat = new THREE.MeshLambertMaterial({ color: 0xd9cfbd }), deckGeo = [];
-  mats.push(deckMat);
-  for (let k = 1; k < jetty.length; k++) {
-    const [ax, az] = jetty[k - 1], [bx, bz] = jetty[k], L = Math.hypot(bx - ax, bz - az), h = JETTY_TOP - 369;
-    for (const [w, l, x, z] of [[JW, L, (ax + bx) / 2, (az + bz) / 2], [JW, JW, bx, bz]]) {
-      const g = new THREE.BoxGeometry(w, h, l); deckGeo.push(g);
-      const m = new THREE.Mesh(g, deckMat); m.position.set(x, JETTY_TOP - h / 2, z); m.rotation.y = Math.atan2(bx - ax, bz - az);
-      m.castShadow = m.receiveShadow = true; deck.add(m);
-    }
-  }
-  scene.add(deck);
   const MAXE = 32, kinds = {};
   for (const [k, m] of Object.entries(MODELS)) {
     const body = new THREE.InstancedMesh(vox(m.body), vMat, MAXE), legs = new THREE.InstancedMesh(vox(m.leg), vMat, MAXE * 2);
@@ -1485,7 +1456,7 @@ export function startShooter(V3, app) {
     clearTimeout(toastT); clearInterval(faceT); hoseOn(false); sawOn(false); clearTimeout(awardT); skate?.dispose();
     V3.setGame(null); X.flash(null, 0); X.lowTrees(false); if (TOUCH) { leaveFull(); if (vpMeta) vpMeta.content = vpWas; X.chunks(null); canvas.style.touchAction = touchWas; } X.clip(saved.near, saved.far);
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
-    scene.remove(signGroup); scene.remove(deck); for (const g of deckGeo) g.dispose();
+    scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
     arrowTex.dispose(); for (const sg of signs) sg.ar?.material.dispose();
     const objs = [pts, tLines, mugs, vm, flashMesh, ...cacheMeshes.map(c => c.m)];
