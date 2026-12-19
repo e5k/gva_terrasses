@@ -626,7 +626,7 @@ export function startShooter(V3, app) {
     <canvas class="smap" width="150" height="150"></canvas>
     <div class="shealth"><span class="slab">SANTE</span><span class="sblocks hp">${"<i></i>".repeat(10)}</span></div>
     <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots">${ORDER.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join("")}</span></div>
-    <div class="sbtnbar"><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
+    <div class="sbtnbar"><button class="sbtn snazi" type="button">DÉSACTIVER LES NAZIS</button><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
     <div class="scross"></div>
     <div class="sperf" hidden></div>
     <div class="sbanner" hidden></div>
@@ -646,6 +646,10 @@ export function startShooter(V3, app) {
     if (master) master.gain.value = muted ? 0 : 0.5;
   });
   q(".squit").addEventListener("click", e => { e.stopPropagation(); stop(); });
+  // "Désactiver les Nazis": no such switch. One of two answers at random, as a big arcade banner
+  const NAZI_OFF = ["ILS SONT DÉJÀ LÀ\u00a0!", "POUR ÇA, RÉVEILLEZ-VOUS\u00a0!"];
+  const naziOff = (cls = "") => banner(NAZI_OFF[Math.floor(Math.random() * NAZI_OFF.length)], "", 2600, `nazioff ${cls}`);
+  q(".snazi").addEventListener("click", e => { e.stopPropagation(); naziOff(mode === "play" ? "" : "top"); });
   const touchWas = canvas.style.touchAction;
   if (TOUCH) canvas.style.touchAction = "none";
   if (TOUCH) {
@@ -677,6 +681,7 @@ export function startShooter(V3, app) {
     else if (b.dataset.a === "close") closeMenu();
     else if (b.dataset.a === "mute") { muted = !muted; localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); muteLabel(); if (master) master.gain.value = muted ? 0 : 0.5; b.textContent = muted ? "SOUND OFF" : "SOUND ON"; }
     else if (b.dataset.a === "quit") stop();
+    else if (b.dataset.a === "nazi") naziOff("top");
     else if (b.dataset.a.startsWith("sk:")) skate?.choose(b.dataset.a.slice(3));
   });
   let toastT = 0;
@@ -1370,7 +1375,7 @@ export function startShooter(V3, app) {
     mode = "pause"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     card(`<h3>PAUSE</h3><p>SCORE ${String(score * 100).padStart(6, "0")} · NIVEAU ${Math.max(1, wave)}</p>`,
-      [["RESUME", "resume", "on"], ...(TOUCH ? [[muted ? "SOUND OFF" : "SOUND ON", "mute"]] : []), ["QUIT", "quit"]]);
+      [["RESUME", "resume", "on"], ...(TOUCH ? [[muted ? "SOUND OFF" : "SOUND ON", "mute"], ["DÉSACTIVER LES NAZIS", "nazi"]] : []), ["QUIT", "quit"]]);
   }
   function resume() { if (mode !== "pause") return; goFull(); q(".scard").hidden = true; mode = "play"; last = 0; if (!TOUCH) canvas.requestPointerLock?.(); }
   function over() {
