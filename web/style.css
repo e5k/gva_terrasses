@@ -295,3 +295,4 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa .skpad .sbtn{font-size:12px;padding:18px 16px;touch-action:none}
 .santa .skpad .sbtn.big{font-size:14px;padding:26px 22px}
 .santa .skout{position:absolute;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%)}
+.santa .spop.kwak{font-size:18px;color:#f6f3ea;top:-120px;text-shadow:3px 3px 0 #c23a22,5px 5px 0 #031f29}
