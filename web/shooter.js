@@ -12,6 +12,8 @@ import { makeSwans } from "./swans.js";
 import { makeBalloons } from "./balloons.js";
 import { createStargaze } from "./stargaze.js";
 import { createJetLaunch } from "./jetlaunch.js";
+import { makePoliticians } from "./politicians.js";
+import { CHAIR_LEGS } from "./nations.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -66,12 +68,15 @@ export function startShooter(V3, app) {
   // ================================================================ walkable grid (1 m), from the drawn city
   // code per cell: 0 street, 1..180 building (height above ground, m), 181+i bridge i, 255 water / outside
   const { W, H, R, cls } = X.grid, SX = Math.floor(W * R), SZ = Math.floor(H * R);
-  const occ = new Uint8Array(SX * SZ);
+  // the Place des Nations strip (tools/nations.py) lies north of the model, at negative z: the grid starts NZ m
+  // further north, so cell row = z + NZ (and coarse row = (z + NZ) >> 1)
+  const NAT = X.nations, NZ = NAT ? NAT.rows * R : 0;
+  const occ = new Uint8Array(SX * (SZ + NZ));
   function fill(rings, val) {        // even-odd scanline fill of cell centres
     let z0 = Infinity, z1 = -Infinity;
     for (const r of rings) for (let k = 1; k < r.length; k += 2) { z0 = Math.min(z0, r[k]); z1 = Math.max(z1, r[k]); }
     const xs = [];
-    for (let row = Math.max(0, Math.floor(z0)); row <= Math.min(SZ - 1, Math.ceil(z1)); row++) {
+    for (let row = Math.max(-NZ, Math.floor(z0)); row <= Math.min(SZ - 1, Math.ceil(z1)); row++) {
       const z = row + 0.5; xs.length = 0;
       for (const r of rings) {
         const n = r.length;
@@ -83,13 +88,16 @@ export function startShooter(V3, app) {
       xs.sort((a, b) => a - b);
       for (let k = 0; k + 1 < xs.length; k += 2) {
         const c0 = Math.max(0, Math.ceil(xs[k] - 0.5)), c1 = Math.min(SX - 1, Math.floor(xs[k + 1] - 0.5));
-        for (let c = c0; c <= c1; c++) occ[row * SX + c] = val;
+        for (let c = c0; c <= c1; c++) occ[(row + NZ) * SX + c] = val;
       }
     }
   }
   for (let r = 0; r < SZ; r++) {     // water from the 4 m class grid
     const cr = Math.min(H - 1, Math.floor(r / R)) * W;
-    for (let c = 0; c < SX; c++) if (cls[cr + Math.min(W - 1, Math.floor(c / R))] === 3) occ[r * SX + c] = 255;
+    for (let c = 0; c < SX; c++) if (cls[cr + Math.min(W - 1, Math.floor(c / R))] === 3) occ[(r + NZ) * SX + c] = 255;
+  }
+  if (NAT) for (let r = 0; r < NZ; r++) for (let c = 0; c < SX; c++) {    // outside the strip: off the map
+    if (c < NAT.c0 * R || c >= (NAT.c0 + NAT.w) * R) occ[r * SX + c] = 255;
   }
   // flat jetties (tools/decks.py) go in before the buildings, so the cabins on them stay solid; one bridge code per
   // deck height (there are only 74 codes for bridges and decks together)
@@ -101,7 +109,10 @@ export function startShooter(V3, app) {
   for (const [base, top, rings] of X.blocks) fill(rings, clamp(Math.round(top - base), 1, 180));
   if (X.reform) { for (const r of X.reform.moat) fill(r, 255); for (const r of X.reform.solid) fill(r, 9); }   // Reformation Wall and its moat
   X.bridges.slice(0, 70).forEach(([, , rings], i) => fill(rings, 181 + i));
-  const code = (x, z) => (x < 0 || z < 0 || x >= SX || z >= SZ) ? 255 : occ[(z | 0) * SX + (x | 0)];
+  if (NAT) for (const [a, b, c, d] of CHAIR_LEGS) {      // the Broken Chair: you walk under the seat, not through its legs
+    const [x, z] = NAT.chair; fill([[x + a, z + b, x + c, z + b, x + c, z + d, x + a, z + d]], b < 0 ? 12 : 6);
+  }
+  const code = (x, z) => (x < 0 || z < -NZ || x >= SX || z >= SZ) ? 255 : occ[((z + NZ) | 0) * SX + (x | 0)];
   const walk = c => c === 0 || (c > 180 && c < 255);
   const free = (x, z) => walk(code(x, z));
   function surfaceAt(x, z) {
@@ -126,7 +137,7 @@ export function startShooter(V3, app) {
   }
 
   // coarse 2 m grid: passable cells, the part reachable from the start, and a flow field towards the player
-  const CW = SX >> 1, CH = SZ >> 1, pass = new Uint8Array(CW * CH);
+  const CW = SX >> 1, CH = (SZ + NZ) >> 1, pass = new Uint8Array(CW * CH);
   for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
     const i = 2 * r * SX + 2 * c;
     pass[r * CW + c] = (walk(occ[i]) + walk(occ[i + 1]) + walk(occ[i + SX]) + walk(occ[i + SX + 1])) >= 2 ? 1 : 0;
@@ -134,17 +145,17 @@ export function startShooter(V3, app) {
   const [sx0, sz0] = X.lv95ToScene(...toLV95(...START));
   const reach = new Uint8Array(CW * CH);
   function nearestPass(x, z, max = 80) {   // nearest passable coarse cell centre (scene coords)
-    const c0 = x >> 1, r0 = z >> 1;
+    const c0 = x >> 1, r0 = (z + NZ) >> 1;
     for (let d = 0; d < max; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
       if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
       const c = c0 + dc, r = r0 + dr;
-      if (c >= 0 && r >= 0 && c < CW && r < CH && pass[r * CW + c]) return [c * 2 + 1, r * 2 + 1];
+      if (c >= 0 && r >= 0 && c < CW && r < CH && pass[r * CW + c]) return [c * 2 + 1, r * 2 + 1 - NZ];
     }
     return [x, z];
   }
   {
     const [x, z] = nearestPass(sx0, sz0), q = new Int32Array(CW * CH); let h = 0, t = 0;
-    const s = (z >> 1) * CW + (x >> 1); reach[s] = 1; q[t++] = s;
+    const s = ((z + NZ) >> 1) * CW + (x >> 1); reach[s] = 1; q[t++] = s;
     while (h < t) {
       const i = q[h++], c = i % CW, r = (i / CW) | 0;
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -153,21 +164,21 @@ export function startShooter(V3, app) {
       }
     }
   }
-  const reachAt = (x, z) => { const c = x >> 1, r = z >> 1; return c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c] === 1; };
+  const reachAt = (x, z) => { const c = x >> 1, r = (z + NZ) >> 1; return c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c] === 1; };
   function nearestReach(x, z, max = 120) {
-    const c0 = x >> 1, r0 = z >> 1;
+    const c0 = x >> 1, r0 = (z + NZ) >> 1;
     for (let d = 0; d < max; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
       if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
       const c = c0 + dc, r = r0 + dr;
-      if (c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c]) return [c * 2 + 1, r * 2 + 1];
+      if (c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c]) return [c * 2 + 1, r * 2 + 1 - NZ];
     }
     return [x, z];
   }
   const FB = 160, flow = new Int16Array(FB * FB), fq = new Int32Array(FB * FB);   // 320 m box round the player
   let fc0 = 0, fr0 = 0;
   function updateFlow(px, pz) {
-    fc0 = (px >> 1) - FB / 2; fr0 = (pz >> 1) - FB / 2; flow.fill(-1);
-    const pc = (px >> 1) - fc0, pr = (pz >> 1) - fr0; let h = 0, t = 0;
+    fc0 = (px >> 1) - FB / 2; fr0 = ((pz + NZ) >> 1) - FB / 2; flow.fill(-1);
+    const pc = (px >> 1) - fc0, pr = ((pz + NZ) >> 1) - fr0; let h = 0, t = 0;
     flow[pr * FB + pc] = 0; fq[t++] = pr * FB + pc;
     while (h < t) {
       const i = fq[h++], c = i % FB, r = (i / FB) | 0, d = flow[i] + 1;
@@ -182,7 +193,7 @@ export function startShooter(V3, app) {
     }
   }
   function flowDir(x, z, out) {        // unit direction down the flow field, or null outside it
-    const c = (x >> 1) - fc0, r = (z >> 1) - fr0;
+    const c = (x >> 1) - fc0, r = ((z + NZ) >> 1) - fr0;
     if (c < 3 || r < 3 || c >= FB - 3 || r >= FB - 3) return null;
     // own cell off the field (a wall corner): look a little further for the way back onto it
     const own = flow[r * FB + c], k = own < 0 ? 3 : 1;
@@ -191,7 +202,7 @@ export function startShooter(V3, app) {
       const v = flow[(r + dr) * FB + c + dc]; if (v >= 0 && v + (k > 1 ? Math.hypot(dr, dc) : 0) < best) { best = v + (k > 1 ? Math.hypot(dr, dc) : 0); bc = dc; br = dr; }
     }
     if (!bc && !br) return null;
-    const tx = (c + bc + fc0) * 2 + 1 - x, tz = (r + br + fr0) * 2 + 1 - z, L = Math.hypot(tx, tz) || 1;
+    const tx = (c + bc + fc0) * 2 + 1 - x, tz = (r + br + fr0) * 2 + 1 - NZ - z, L = Math.hypot(tx, tz) || 1;
     out.x = tx / L; out.z = tz / L; return out;
   }
 
@@ -383,6 +394,12 @@ export function startShooter(V3, app) {
     guitar: vox([...lesPaul, [0.03, 0.06, 0.036, 0.075, 0.1, 0.07, COL.skin], [-0.025, 0.36, -0.02, 0.025, 0.4, 0.03, COL.skin]])
       .translate(0, -0.11, 0).scale(0.6, 0.6, 0.6).rotateX(-0.75).rotateZ(0.95).translate(0.01, -0.045, 0.0),
   };
+  // an open hand, for slapping politicians at the Place des Nations
+  const HAND = vox([[-0.05, -0.03, -0.3, 0.06, 0.0, -0.16, COL.skin], [-0.045, -0.025, -0.38, -0.025, -0.005, -0.3, COL.skin],
+    [-0.015, -0.025, -0.4, 0.005, -0.005, -0.3, COL.skin], [0.015, -0.025, -0.39, 0.035, -0.005, -0.3, COL.skin],
+    [0.042, -0.025, -0.36, 0.06, -0.005, -0.3, COL.skin], [0.06, -0.025, -0.26, 0.1, -0.005, -0.2, COL.skin],
+    [-0.05, -0.04, -0.17, 0.06, 0.01, -0.02, COL.white], [-0.055, -0.05, -0.04, 0.065, 0.02, 0.12, 0x2b2d2f]]);
+  let slapT = 0;
   const vmMat = toon({ emissive: 0x555555 });
   const vm = new THREE.Mesh(VM.pistol, vmMat); vm.renderOrder = 9; scene.add(vm);
   const flashMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
@@ -741,13 +758,14 @@ export function startShooter(V3, app) {
     g.save(); g.fillStyle = "#031f29"; g.fillRect(0, 0, s, s);
     g.translate(s / 2, s / 2); g.rotate(-yaw); g.scale(k, k);
     g.imageSmoothingEnabled = false;
-    g.drawImage(mapBase, -pl.x / 2, -pl.z / 2);
+    g.drawImage(mapBase, -pl.x / 2, -(pl.z + NZ) / 2);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.fillRect((x - pl.x) / 2 - r, (z - pl.z) / 2 - r, 2 * r, 2 * r); };
     for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
     for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     swans.dots(dot); balloons?.dots(dot);
+    pols.dots(dot);
     SG.mapDot(dot);
     JL.mapDot(dot);
     g.restore();
@@ -770,7 +788,7 @@ export function startShooter(V3, app) {
   function startSpot() {
     if (app.start) {
       const [px, pz] = X.lv95ToScene(...toLV95(...app.start));
-      if (px >= 0 && pz >= 0 && px < SX && pz < SZ) {
+      if (px >= 0 && pz >= -NZ && px < SX && pz < SZ) {
         const [x, z] = nearestReach(Math.round(px), Math.round(pz));
         if (Math.hypot(x - px, z - pz) < 60) {
           const y = surfaceAt(x, z) + EYE; let by = 0, bd = -1;
@@ -844,6 +862,10 @@ export function startShooter(V3, app) {
     setVM(geo) { vm.geometry = geo; },
   }) : null;
 
+  // Place des Nations (politicians.js): delegates strolling round the Broken Chair, immune to bullets, not to slaps
+  const pols = makePoliticians({ THREE, scene, vox, toon, rnd, clamp, pl, NAT, free, surfaceAt, emit, noise, tone, pop, banner,
+    touch: TOUCH, audioIO: () => audio() && { ac, master }, yaw: () => yaw, mode: () => mode, addScore: n => { score += n; hud(); } });
+
   function hud() {
     const pad = n => String(n * 100).padStart(6, "0");
     q(".sscore").textContent = pad(score); q(".shi").textContent = pad(Math.max(score, best0));
@@ -892,19 +914,19 @@ export function startShooter(V3, app) {
     return true;
   }
   function snapAlongFlow(e) {        // jump to the centre of the next cell down the flow field (only when nobody sees it)
-    const c = (e.x >> 1) - fc0, r = (e.z >> 1) - fr0;
+    const c = (e.x >> 1) - fc0, r = ((e.z + NZ) >> 1) - fr0;
     if (c < 1 || r < 1 || c >= FB - 1 || r >= FB - 1) return false;
     let best = flow[r * FB + c] < 0 ? 1e9 : flow[r * FB + c], bc = null;
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
       const v = flow[(r + dr) * FB + c + dc]; if (v >= 0 && v < best) { best = v; bc = [c + dc, r + dr]; }
     }
     if (!bc) return false;
-    const x = (bc[0] + fc0) * 2 + 1, z = (bc[1] + fr0) * 2 + 1;
+    const x = (bc[0] + fc0) * 2 + 1, z = (bc[1] + fr0) * 2 + 1 - NZ;
     if (!free(x, z)) return false;
     e.x = x; e.z = z; return true;
   }
   function waypoint(e) {
-    let c = (e.x >> 1) - fc0, r = (e.z >> 1) - fr0;
+    let c = (e.x >> 1) - fc0, r = ((e.z + NZ) >> 1) - fr0;
     if (c < 1 || r < 1 || c >= FB - 1 || r >= FB - 1) return null;
     if (flow[r * FB + c] < 0) {            // off the field: nearest cell on it
       let best = 1e9, bc = -1, br = -1;
@@ -912,7 +934,7 @@ export function startShooter(V3, app) {
         const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= FB || rr >= FB) continue;
         const v = flow[rr * FB + cc]; if (v >= 0 && v + Math.hypot(dr, dc) < best) { best = v + Math.hypot(dr, dc); bc = cc; br = rr; }
       }
-      return bc < 0 ? null : [(bc + fc0) * 2 + 1, (br + fr0) * 2 + 1];
+      return bc < 0 ? null : [(bc + fc0) * 2 + 1, (br + fr0) * 2 + 1 - NZ];
     }
     let pick = null;
     for (let step = 0; step < 10; step++) {
@@ -923,7 +945,7 @@ export function startShooter(V3, app) {
       }
       if (!bc && !br) break;
       c += bc; r += br;
-      const x = (c + fc0) * 2 + 1, z = (r + fr0) * 2 + 1;
+      const x = (c + fc0) * 2 + 1, z = (r + fr0) * 2 + 1 - NZ;
       if (step === 0 || walkLine(e.x, e.z, x, z)) pick = [x, z]; else break;
     }
     return pick;
@@ -1063,12 +1085,15 @@ export function startShooter(V3, app) {
     if (mode !== "play") return;
     if (swans.active) { if (firing && !dt) swans.press(); return; }
     if (balloons?.active) { if (firing && !dt) balloons.press(); return; }
+    if (firing && coolT <= 0 && swingT <= 0 && pols.trySlap()) {   // a politician within reach: a slap, not a shot
+      coolT = 0.45; slapT = 0.32; vm.geometry = HAND; recoil = 0; hoseOn(false); sawOn(false); pl.shake = 0.06; return;
+    }
     camera.getWorldDirection(fwd); ro.copy(camera.position);
     if (weapon === "pistol") {
       if (coolT > 0 || !firing) return;
       coolT = WEAPONS.pistol.cool; recoil = 1; showFlash(); sfx.pistol();
-      const wt = wallHit(ro, fwd, 220), h = rayEnemy(ro, fwd, wt);
-      if (h) {
+      const w0 = wallHit(ro, fwd, 220), ip = pols.shotAt(ro, fwd, w0), wt = ip || w0, h = rayEnemy(ro, fwd, wt);
+      if (ip && !h) { /* bounced off a politician */ } else if (h) {
         const p = ro.clone().addScaledVector(fwd, h.t);
         for (let k = 0; k < 10; k++) { const [a, b, c] = sph(); emit(p.x, p.y, p.z, a * 3, b * 3 + 1, c * 3, h.head ? 0xffffff : 0xff6a3a, 0.4); }
         damage(h.e, h.head ? 2 : 1, fwd.x * 1.5, fwd.z * 1.5);
@@ -1390,7 +1415,7 @@ export function startShooter(V3, app) {
       for (const c of cacheMeshes) if (!spotList.includes(c)) { c.taken = false; c.m.visible = true; }
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
     }
-    swans.reset(); balloons?.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
+    swans.reset(); balloons?.reset(); pols.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
@@ -1538,6 +1563,7 @@ export function startShooter(V3, app) {
     }
     placeEnemies(now);
     swans.update(live, now); balloons?.update(live, now);
+    pols.update(live, now);
     pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); updateSigns(dt); turnArrows();
     stepParticles(dt); stepTracers(dt);
     // weapon in hand: bob, recoil, kick
@@ -1545,7 +1571,11 @@ export function startShooter(V3, app) {
     vmOff.set(0.2 + Math.cos(pl.bob * 0.5) * 0.012 * pl.moving, -0.19 + bobY * 0.3 - Math.abs(recoil) * 0.02 - (recoil < 0 ? 0.25 * -recoil : 0), -0.36 + recoil * 0.05);
     vm.position.copy(vmOff).applyQuaternion(camera.quaternion).add(camera.position);
     vm.quaternion.copy(camera.quaternion); vm.rotateY(0.12);
-    if (swans.active || balloons?.active) {   // a pebble or a balloon: drawn back while you hold the throw
+    if (slapT > 0) {                     // a slap: the open hand sweeps across from the right
+      slapT -= dt; const k = 1 - Math.max(0, slapT) / 0.32, a = Math.sin(Math.PI * k);
+      vm.position.add(fwd.clone().multiplyScalar(0.18 * a)); vm.rotateY(0.9 - 1.9 * k); vm.rotateZ(-0.4 * a);
+      if (slapT <= 0) vm.geometry = swans.active ? swans.vmGeo : VM[weapon];
+    } else if (swans.active || balloons?.active) {   // a pebble or a balloon: drawn back while you hold the throw
       const c = (balloons?.active ? balloons.charge : swans.charge) / 0.8;
       vm.position.add(fwd.clone().multiplyScalar(-0.12 * c)); vm.position.y += 0.05 * c; vm.rotateX(-0.6 * c - (recoil > 0 ? recoil * 0.3 : 0));
     } else if (MELEE.includes(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
@@ -1560,7 +1590,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, groundAt, surfaceAt };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, groundAt, surfaceAt, pols: pols.debug };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -1582,7 +1612,7 @@ export function startShooter(V3, app) {
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
-    swans.dispose(); balloons?.dispose();
+    swans.dispose(); balloons?.dispose(); pols.dispose(); HAND.dispose();
     for (const m of mats) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);

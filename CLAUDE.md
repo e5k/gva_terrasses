@@ -232,3 +232,19 @@ pickup, refills in 15 s. Keys now 1-8 (guitar last so the older numbers stay). D
   60 s round, colours cycle red-orange-yellow-green-blue-violet, hold to throw further. Points: wall 1, letters 2, small
   statues 3, reformers 5 (head x2), 6 hits in a row = ARC-EN-CIEL +15, all four reformers +20, end bonus = painted % / 2.
   Debug: `__shoot.balloons.debug` (enter, leave, throw(power), probe, timeLeft).
+
+## Place des Nations + politicians (2026-12-19, branch nations-politicians)
+The lite model stops at N 1'119'750, ~40 m short of the Place des Nations. `tools/nations.py` (numpy, shapely, rasterio;
+fetches swissALTI3D + swissSURFACE3D COGs from data.geo.admin.ch and SITG buildings/trees, touches nothing in data/raw)
+writes web/data/3dlite/nations.json: a strip of the same 4 m ground grid at rows -60..-1 (scene z < 0), columns c0..c0+w,
+E 2'499'558-2'499'898, plus its buildings, inventory trees, the Broken Chair spot (seat centre E 2'499'714.5 N 1'119'872,
+from SWISSIMAGE 2020: the 2025 DSM doesn't show it) and a rough outline of the coloured paving.
+- view3d.js: `hAt` reads the strip for r < 0 (so groundAt is seamless), blocks/trees are appended to BL/TR, the strip ground
+  is one fixed tile (with a 15 m skirt), the apron's inner rim is sunk under it, `web/nations.js` draws the chair (12 m,
+  front-left leg broken, back to the Palais) and the pastel paving. gameCtx exposes `nations`.
+- shooter.js: the walk grid now starts NZ = rows*R m further north: fine row = z + NZ, coarse row = (z + NZ) >> 1 (every
+  `>> 1` / `* 2 + 1` on z carries the offset). The chair's three standing legs are solid; you walk under the seat.
+- `web/politicians.js`: 8 fictional delegates (6 on touch), men and women, Black, white and Asian, roam 38 m round the
+  chair; every 7-20 s one farts (synth reed + green puff), turns into the cloud, sniffs and goes "mmmh-AAAH" (formant
+  voice). Bullets bounce off ("IMMUNITE DIPLOMATIQUE!", the shot stops there); firing within 1.9 m in front of one is a
+  slap (open-hand viewmodel, +100, head spin, outraged line, walks off in a huff). Debug: `__shoot.pols`.
