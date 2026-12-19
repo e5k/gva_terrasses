@@ -13,6 +13,7 @@ body{display:grid;grid-template-columns:400px 1fr;font:15px/1.5 inherit}
 #panel{overflow-y:auto;border-right:1px solid var(--line);display:flex;flex-direction:column}
 #stage{position:relative;height:100vh;overflow:hidden}
 #map,#scene3d{position:absolute;inset:0}
+#map{z-index:0}   /* own stacking context: Leaflet panes stay under #scene3d while the 3D model loads */
 #scene3d{background:#e9dcc9;cursor:grab}
 #scene3d[hidden],#map[hidden]{display:none}
 .seg.viewtoggle{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1000;grid-template-columns:repeat(2,88px);
@@ -72,6 +73,8 @@ header .small{font-family:var(--mono);font-size:10px;letter-spacing:.03em}
 label{font-size:13px;color:var(--muted)}
 input[type=date],input[type=time],select{font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line);
   border-radius:0;background:var(--bg);color:var(--ink);display:block;margin-top:2px}
+/* Date, Départ and Maintenant share one height (Safari/Chrome give date/time inputs their own) */
+.row input[type=date],.row input[type=time],.row .btn{height:44px;min-height:44px}
 .btn{font:inherit;font-weight:750;letter-spacing:-.02em;border:0;border-radius:0;padding:9px 14px;background:var(--accent);color:light-dark(#f9f9f9,#031f29);cursor:pointer;min-height:40px}
 .btn:hover{filter:brightness(1.08)}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}

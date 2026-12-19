@@ -509,6 +509,7 @@ function bind() {
   try {
     await load();
   } catch (e) {
+    $("load3d").hidden = true;
     $("status").textContent = `Données introuvables (${e.message}). Lancez « python build.py » puis servez le dossier web/.`;
     return;
   }
@@ -538,7 +539,7 @@ function bind() {
   bind3d();
   setInterval(fetchSMN, 10 * 60e3);   // MeteoSwiss updates every 10 minutes
   fetchSMN();                // live wind for the Jet d'eau
-  setView("3d");             // 3D is the default; the map stays up while the model loads
+  if (BOOT3D) setView("3d");   // 3D is the default and the page opens on it (unless "Carte" was picked meanwhile)
   try {   // show the user's position straight away when they already allowed it
     const perm = await navigator.permissions?.query({ name: "geolocation" });
     if (perm?.state === "granted") $("locate").click();
@@ -580,9 +581,21 @@ function showMe(lat, lon) {
 
 // ------------------------------------------------------------------ 3D view
 let FULL3D = ["lidar", "full"].includes(new URLSearchParams(location.search).get("style"));
+// The page opens straight on the 3D stage (its loading message on top); the Leaflet map sits underneath,
+// sized but covered, until the model is ready or the visitor picks "Carte".
+let BOOT3D = true;
+function endBoot3d() {
+  BOOT3D = false; $("scene3d").hidden = true;
+  $("viewtoggle").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === "2d"));
+  map?.invalidateSize();
+}
 async function setView(v) {
+  if (v === "2d" && BOOT3D) { endBoot3d(); $("load3d").hidden = true; return; }
   if (v === VIEW) return;
-  if (v === "3d" && !V3 && !(await load3d())) return;
+  const boot = BOOT3D;
+  if (v === "3d" && !V3 && !(await load3d())) { if (BOOT3D) endBoot3d(); return; }
+  if (boot && !BOOT3D) return;   // "Carte" was picked while the model was loading: stay on the map
+  BOOT3D = false;
   VIEW = v;
   $("viewtoggle").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $("map").hidden = v === "3d"; $("scene3d").hidden = v !== "3d"; $("hud3d").hidden = v !== "3d";
