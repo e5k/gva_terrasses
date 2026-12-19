@@ -83,7 +83,7 @@ Built end to end on the real sources for the default pilot bbox (58 s on 4 cores
 - Deploy as a static site (GitHub Pages); data files are plain JSON/binary.
 
 ## Round 3 (2026-12-15)
-- 3D is the default view (`setView("3d")` at boot; the Leaflet map shows while the 37 MB model loads).
+- 3D is the default view and the page opens on it: #scene3d (with its loading message) covers the Leaflet map until the model is ready (`BOOT3D` in app.js; "Carte" during loading keeps the map, a failed load falls back to it).
 - 2D basemap: SITG city plan (grey default, colour alt) from `raster.sitg.ge.ch/.../PLAN_SITG[_GRIS]_EPSG2056/MapServer/export`
   with `bboxSR=imageSR=3857`, 512 px tiles. The SITG cache is LV95-only, so the server reprojects on the fly. swisstopo + OSM remain as alternatives.
 - 3D controls: left-drag pans along the ground, right-drag orbits; HUD chip swaps them (`V3.setDrag("pan"|"rotate")`). Arrow keys pan, zoom goes to the cursor.
