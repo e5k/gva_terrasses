@@ -17,6 +17,7 @@ const PLACES = [                          // labels on the launch map (lon/lat)
   ["LES GROTTES", 6.13955, 46.21025], ["BOURG-DE-FOUR", 6.14985, 46.20060], ["PARC TREMBLEY", 6.13345, 46.22185],
   ["CAROUGE", 6.13940, 46.18620], ["EAUX-VIVES", 6.16050, 46.20120], ["PAQUIS", 6.14805, 46.21055],
   ["JONCTION", 6.13060, 46.20260], ["CHAMPEL", 6.15350, 46.19370], ["SERVETTE", 6.13170, 46.21390],
+  ["PLACE DES NATIONS", 6.13884, 46.22273],
 ];
 
 const CSS = `
