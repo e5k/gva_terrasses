@@ -862,7 +862,7 @@ export function startShooter(V3, app) {
     } });
 
   // the Jet d'eau (jetlaunch.js): climb onto it, pick a street on the map and it throws you there
-  const JL = createJetLaunch({ X, V3, el, TOUCH, mapBase, CW, CH, NZ, EYE, nearestReach, reachAt, surfaceAt, groundAt, banner, tone, noise, flash, emit,
+  const JL = createJetLaunch({ X, V3, el, TOUCH, mapBase, CW, CH, NZ, EYE, nearestReach, reachAt, free, surfaceAt, groundAt, banner, tone, noise, flash, emit,
     game: {
       pl, get mode() { return mode; }, set mode(v) { mode = v; last = 0; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
       get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; },

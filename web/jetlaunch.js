@@ -44,7 +44,27 @@ export function createJetLaunch(G) {
 
   // ---------------------------------------------------------------- the spot: the tip of the jetty, by the nozzle
   const [nx, nz] = toScene(...NOZZLE);
-  const [sx, sz] = G.nearestReach(Math.round(nx), Math.round(nz));
+  // where you can actually stand nearest the nozzle: the walker needs free ground 0.4 m round it, and the jetty's
+  // tip is narrower than that, so the nearest reachable 2 m cell can be out of reach on foot
+  const stand = (x, z) => G.reachAt(x, z) && [0, 1, 2, 3, 4, 5, 6, 7].every(k => G.free(x + Math.cos(k * Math.PI / 4) * 0.45, z + Math.sin(k * Math.PI / 4) * 0.45));
+  // ... and joined to the rest of the jetty: a flood fill (0.5 m steps) from a standing spot ~35 m back along it
+  const [sx, sz] = (() => {
+    const N = 161, h = 0.5, at = (i, j) => [nx + (i - 80) * h, nz + (j - 80) * h], seen = new Uint8Array(N * N), q = [];
+    for (let k = 0; k < 360 && !q.length; k += 3) {
+      const i = Math.round(80 + Math.sin(k * Math.PI / 180) * 70), j = Math.round(80 - Math.cos(k * Math.PI / 180) * 70);
+      if (stand(...at(i, j))) { seen[j * N + i] = 1; q.push(j * N + i); }
+    }
+    let best = G.nearestReach(Math.round(nx), Math.round(nz)), bd = Infinity;
+    while (q.length) {
+      const c = q.pop(), i = c % N, j = (c / N) | 0, [x, z] = at(i, j), d = Math.hypot(x - nx, z - nz);
+      if (d < bd) { bd = d; best = [x, z]; }
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj, e = b * N + a;
+        if (a >= 0 && b >= 0 && a < N && b < N && !seen[e]) { seen[e] = 1; if (stand(...at(a, b))) q.push(e); }
+      }
+    }
+    return best;
+  })();
   const ok = !!jet && G.reachAt(sx, sz) && Math.hypot(sx - nx, sz - nz) < 40;
   const water = G.groundAt(nx, nz) + 1;
   const S = { on: null, away: false, hinted: false, t: 0, target: null, from: null, to: null, yaw: 0, pitch: 0, chunkT: 0 };
@@ -197,9 +217,9 @@ export function createJetLaunch(G) {
     if (!S.on) {
       if (game.mode !== "play" || game.busy()) return false;
       const d = Math.hypot(game.pl.x - sx, game.pl.z - sz);
-      if (d > 6) S.away = true;
+      if (d > 8) S.away = true;
       if (!S.hinted && d < 80) { S.hinted = true; G.banner("LE JET D'EAU...", "GRIMPE DESSUS: IL TE LANCE OU TU VEUX", 2600); }
-      if (d < 2.2 && S.away) openMap();
+      if (d < 3.5 && S.away) openMap();       // the tip of the jetty: close enough to climb on
       return false;
     }
     if (S.on === "map") { game.fade(dt); game.frame(dt); return true; }
