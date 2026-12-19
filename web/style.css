@@ -223,13 +223,6 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 #ghost3d.no::after{content:"No.";position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
   font:700 14px/1 system-ui,sans-serif;color:#031f29;background:var(--cream);padding:6px 10px;white-space:nowrap;animation:ghostno 1.6s steps(1) both}
 @keyframes ghostno{90%{opacity:1}100%{opacity:0}}
-/* "Désactiver les Nazis": arcade banner over the 3D stage (same look as the Santa/shooter banners) */
-#nonazi3d{color:var(--amber);border-color:#edb95780}
-.nonazi{position:absolute;left:0;right:0;top:30%;z-index:1002;display:flex;justify-content:center;padding:0 16px;pointer-events:none;text-align:center}
-.nonazi[hidden]{display:none}
-.nonazi b{font:400 clamp(18px,4.6vw,52px)/1.3 "Press Start 2P",ui-monospace,monospace;text-transform:uppercase;color:var(--amber);
-  text-shadow:4px 4px 0 var(--orange),8px 8px 0 #031f29;-webkit-font-smoothing:none}
-.nonazi.go b{animation:spose .4s steps(3) both,scolor .3s steps(1) 6,sshake .08s steps(1) 5}
 
 /* street shooter (shooter.js): reuses the Santa 8-bit look; small HUD pieces only, nothing full screen */
 .santa.shoot .smap{position:absolute;right:16px;top:16px;width:150px;height:150px;image-rendering:pixelated;
@@ -261,6 +254,9 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 /* street shooter on a phone: thumb stick, fire / weapon / pause buttons, smaller minimap */
 .santa.shoot.touch .smap{width:96px;height:96px;right:12px;top:12px}
 .santa.shoot.touch .sbtnbar{display:none}
+/* "Désactiver les Nazis" answer: the arcade banner, wrapped on narrow screens; above the pause card on phones */
+.santa.shoot .sbanner.nazioff{padding:0 16px}
+.santa.shoot .sbanner.nazioff.top{top:6%;z-index:2}
 .santa.shoot.touch .sbar{top:8px;gap:24px}
 .santa.shoot.touch .sbar .scol b{font-size:14px}
 .santa.shoot.touch .shealth{left:auto;right:150px;bottom:14px}

@@ -753,14 +753,6 @@ function bind3d() {
     const b = $("ghost3d"); b.classList.remove("no"); void b.offsetWidth; b.classList.add("no");
     clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove("no"), 1600);
   });
-  // "Désactiver les Nazis": can't be done from here. Big 8-bit banner, one of two answers at random
-  const NAZI_OFF = ["Ils sont déjà là\u00a0!", "Pour ça, réveillez-vous\u00a0!"];
-  $("nonazi3d").addEventListener("click", () => {
-    const n = $("nonazi");
-    n.querySelector("b").textContent = NAZI_OFF[Math.floor(Math.random() * NAZI_OFF.length)];
-    n.hidden = false; n.classList.remove("go"); void n.offsetWidth; n.classList.add("go");
-    clearTimeout(n._t); n._t = setTimeout(() => { n.hidden = true; }, 2600);
-  });
   let playing = 0;
   $("play").addEventListener("click", () => {
     if (playing) { clearInterval(playing); playing = 0; $("play").textContent = "▶"; routeTimes(); return; }
