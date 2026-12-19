@@ -32,6 +32,9 @@ const SPOTS = [
   { where: "LE FIX", ll: [6.147181, 46.219344] }, { where: "L'ALHAMBRA", lv: [2500265, 1117634] },
   { where: "LES PAQUIS", ll: [6.14805, 46.21055] },
 ];
+// a coffee floats in front of Horace and Le Fix: drink it and you run x2.5 for a minute; it comes back 2 min later
+const COFFEE = [{ where: "HORACE", ll: [6.135051, 46.203097] }, { where: "LE FIX", ll: [6.147181, 46.219344] }];
+const BOOST = { s: 60, k: 2.5, back: 120000, fov: 84 };
 const MELEE = ["hammer", "bat", "saw", "katana"];
 const ORDER = ["pistol", "amp", "jet", ...MELEE, "guitar"];
 const EYE = 1.65, BODY_R = 0.4, WALK = 6, RUN = 11;  // m, m/s
@@ -218,6 +221,7 @@ export function startShooter(V3, app) {
     silver: 0xc9ced2, red: 0xc23a22, redD: 0x8e2416, white: 0xf4f1e8, belt: 0x4a3220, jeans: 0x9dbbd4, cuff: 0xd2e1ee,
     oxblood: 0x5a1418, stitch: 0xe8c23a, stub: 0xb8987c, gun: 0x2b2d2f, gunL: 0x55595c, amber: PAL.amber, cream: PAL.cream,
     foam: 0xfbf3df, beer: 0xe0a028, glass: 0xc8dde0, teal: PAL.teal, steel: PAL.steel, tolex: 0x1c1c1c, orange: PAL.orange,
+    coffee: 0x3b2214, crema: 0xb07a45,
   };
   // the old blocky cross, as 5x5 voxels on a white square: stylised, pixel-art, never a crisp emblem
   const CROSS = ["X.XXX", "X.X..", "XXXXX", "..X.X", "XXX.X"];
@@ -371,6 +375,22 @@ export function startShooter(V3, app) {
     const m = new THREE.Mesh(undefined, toon({ emissive: 0x6a6a6a })); m.scale.setScalar(3); m.castShadow = true; m.visible = false;
     m.position.set(x, groundAt(x, z) + 0.6, z); scene.add(m);
     const c = { id: null, where: sp.where, m, x, z, taken: true }; cacheMeshes.push(c); return c;
+  });
+  // coffee cups: a few metres from the café's weapon spot, so a hidden weapon and the cup don't overlap
+  const cupModel = [[-0.3, 0, -0.3, 0.3, 0.04, 0.3, COL.white], [-0.16, 0.04, -0.16, 0.16, 0.3, 0.16, COL.white],
+    [-0.13, 0.3, -0.13, 0.13, 0.31, 0.13, COL.coffee], [-0.05, 0.305, -0.05, 0.05, 0.315, 0.05, COL.crema],
+    [0.16, 0.09, -0.03, 0.25, 0.12, 0.03, COL.white], [0.22, 0.09, -0.03, 0.25, 0.25, 0.03, COL.white], [0.16, 0.22, -0.03, 0.25, 0.25, 0.03, COL.white]];
+  const cupGeo = vox(cupModel);
+  const cups = COFFEE.map(cf => {
+    const [x0, z0] = X.lv95ToScene(...toLV95(...cf.ll)), [wx, wz] = nearestReach(Math.round(x0), Math.round(z0));
+    let x = wx, z = wz;
+    find: for (const r of [4, 3, 5, 2.5, 6]) for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, cx = wx + Math.cos(a) * r, cz = wz + Math.sin(a) * r;
+      if (reachAt(cx, cz) && free(cx, cz) && free(cx + 0.6, cz) && free(cx - 0.6, cz) && free(cx, cz + 0.6) && free(cx, cz - 0.6)) { x = cx; z = cz; break find; }
+    }
+    const m = new THREE.Mesh(cupGeo, toon({ emissive: 0x8a8a8a })); m.scale.setScalar(3); m.castShadow = true;
+    m.position.set(x, surfaceAt(x, z) + 0.3, z); scene.add(m);
+    return { where: cf.where, m, x, z, back: 0 };
   });
   function hideMelee() {               // shuffle: the four melee weapons go to four of the nine spots
     const pool = spotList.slice().sort(() => Math.random() - 0.5);
@@ -628,6 +648,7 @@ export function startShooter(V3, app) {
     kill() { [523, 392, 262, 131].forEach((f, k) => tone(f, 0.09, 0.14, "square", k * 0.06)); noise(0.3, 900, 120, 0.7, 0.4, "lowpass"); },
     hurt() { tone(160, 0.22, 0.2, "square", 0, 0, 55); noise(0.1, 600, 200, 1, 0.3, "lowpass"); },
     punch(pan) { noise(0.08, 500, 120, 1.2, 0.6, "lowpass", pan); },
+    zoom() { [262, 330, 392, 523, 659, 784, 1047].forEach((f, k) => tone(f, 0.07, 0.12, "square", 0.55 + k * 0.05)); },
     gulp() { [180, 150, 170].forEach((f, k) => tone(f, 0.1, 0.18, "sine", k * 0.14, 0, f * 0.6)); tone(95, 0.45, 0.16, "sawtooth", 0.5, 0, 70); },
     empty() { tone(1400, 0.03, 0.06); },
     over() { [659, 523, 392, 262].forEach((f, k) => tone(f, 0.22, 0.16, "square", k * 0.2)); },
@@ -650,6 +671,7 @@ export function startShooter(V3, app) {
       <div class="scol"><span class="slab">HI-SCORE</span><b class="shi">000000</b></div>
     </div>
     <canvas class="smap" width="150" height="150"></canvas>
+    <div class="sboost" hidden><span class="slab">CAFE TURBO</span><b>60</b></div>
     <div class="shealth"><span class="slab">SANTE</span><span class="sblocks hp">${"<i></i>".repeat(10)}</span></div>
     <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots">${ORDER.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join("")}</span></div>
     <div class="sbtnbar"><button class="sbtn snazi" type="button">DÉSACTIVER LES NAZIS</button><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
@@ -771,6 +793,7 @@ export function startShooter(V3, app) {
     for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
     for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
+    for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     if (!past) { swans.dots(dot); balloons?.dots(dot); pols.dots(dot); JL.mapDot(dot); }
     SG.mapDot(dot);
@@ -789,7 +812,7 @@ export function startShooter(V3, app) {
   let playT = 0, score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
   let weapon = "pistol", coolT = 0, recoil = 0, firing = false;
   const have = Object.fromEntries(ORDER.map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0, guitar: 0 };
-  let swingT = 0, swingHit = false, awarded = false;
+  let swingT = 0, swingHit = false, awarded = false, boostT = 0;
   const enemies = [];
   const mugCool = new Map(); let shownMugs = [], mugT = 0, flowT = 0, mapT = 0;
   const T3 = X.terraces.map((t, i) => ({ i, x: t.c[0], z: t.c[1] })).filter(t => reachAt(t.x, t.z));
@@ -896,6 +919,7 @@ export function startShooter(V3, app) {
     } else { OG.leave(); OCC = occ; BRS = BR; mapNow = mapBase; }
     signGroup.visible = !past; mugs.count = 0;
     for (const c of cacheMeshes) c.m.visible = !past && !c.taken;
+    for (const c of cups) c.m.visible = !past;
     skate?.show?.(!past);
   }
   const car = X.lite && X.setEra ? startTimecar({ X, THREE, scene, camera, controls, vox, toon, PAL, emit, burst, flash, TOUCH, el,
@@ -910,6 +934,8 @@ export function startShooter(V3, app) {
     place: (x, z, a) => placeFree(x, z, a),
   }) : null;
 
+  const boostEl = q(".sboost");
+  function boostHud() { boostEl.hidden = !(boostT > 0); boostEl.querySelector("b").textContent = String(Math.ceil(boostT)); boostEl.classList.toggle("low", boostT > 0 && boostT <= 10); }
   function hud() {
     const pad = n => String(n * 100).padStart(6, "0");
     q(".sscore").textContent = pad(score); q(".shi").textContent = pad(Math.max(score, best0));
@@ -1275,6 +1301,19 @@ export function startShooter(V3, app) {
       M.compose(V.set(t.x, surfaceAt(t.x, t.z) + 0.5 + Math.sin(now / 300 + t.i) * 0.1, t.z), Q, S); mugs.setMatrixAt(n++, M);
     }
     mugs.count = n; mugs.instanceMatrix.needsUpdate = true;
+    for (const c of cups) {
+      c.m.visible = !(c.back > now);
+      if (!c.m.visible) continue;
+      const y = surfaceAt(c.x, c.z) + 0.3 + Math.sin(now / 350 + 1) * 0.12;
+      c.m.rotation.y = now / 700; c.m.position.y = y;
+      const d = Math.hypot(c.x - pl.x, c.z - pl.z);
+      if (d < 30 && Math.random() < dt * 6) emit(c.x + rnd(-0.25, 0.25), y + 1.0, c.z + rnd(-0.25, 0.25), rnd(-0.1, 0.1), 0.7, rnd(-0.1, 0.1), PAL.cream, 1.4, 0, false);
+      if (d < 2.2 && mode === "play") {
+        c.back = now + BOOST.back; c.m.visible = false; boostT = BOOST.s;
+        sfx.gulp(); sfx.zoom(); flash(0xb07a45, 0.35);
+        banner("CAFE!", `TURBO 1 MINUTE · ${c.where}`, 2400, "rocket"); boostHud();
+      }
+    }
     for (const c of cacheMeshes) {
       if (c.taken) continue;
       c.m.rotation.y = now / 600; c.m.position.y = groundAt(c.x, c.z) + 0.6 + Math.sin(now / 350) * 0.15;
@@ -1386,7 +1425,7 @@ export function startShooter(V3, app) {
     card(`<h3 class="sjump">SHOOT THE NAZI!</h3><canvas class="sface" width="376" height="134"></canvas>
       <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
         : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-8 OU TAB: ARMES"}<br>
-      BIERES AUX TERRASSES = SANTE · SEPT ARMES CACHEES EN VILLE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
+      BIERES AUX TERRASSES = SANTE · CAFE CHEZ HORACE ET AU FIX = TURBO · SEPT ARMES CACHEES EN VILLE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
         ? "<br><span class=\"sfs\">PLEIN ECRAN: PARTAGE > SUR L'ECRAN D'ACCUEIL</span>" : ""}</p>
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
@@ -1459,10 +1498,11 @@ export function startShooter(V3, app) {
       toStart();
       for (const c of cacheMeshes) if (!spotList.includes(c)) { c.taken = false; c.m.visible = true; }
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
+      for (const c of cups) c.back = 0;
     }
     swans.reset(); balloons?.reset(); pols.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
-    restT = 1.2; hud(); mode = "play"; last = 0;
+    restT = 1.2; boostT = 0; boostHud(); hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
     if (!TOUCH) canvas.requestPointerLock?.();
   }
@@ -1527,12 +1567,16 @@ export function startShooter(V3, app) {
     const L = Math.hypot(mx, mz);
     pl.moving = L > 0 ? 1 : 0;
     if (!L) return;
-    const run = KEYS.run || Math.hypot(stick.x, stick.y) > 0.92, v = (run ? RUN : WALK) * dt * Math.min(1, L) / L; mx *= v; mz *= v;
+    const run = KEYS.run || Math.hypot(stick.x, stick.y) > 0.92, v = (run ? RUN : WALK) * (boostT > 0 ? BOOST.k : 1) * dt * Math.min(1, L) / L; mx *= v; mz *= v;
     const ok = (x, z) => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (!free(x + Math.cos(a) * BODY_R, z + Math.sin(a) * BODY_R)) return false; } return true; };
-    if (ok(pl.x + mx, pl.z + mz)) { pl.x += mx; pl.z += mz; }
-    else if (ok(pl.x + mx, pl.z)) pl.x += mx;
-    else if (ok(pl.x, pl.z + mz)) pl.z += mz;
-    pl.bob += Math.hypot(mx, mz) * 1.9;
+    const n = Math.max(1, Math.ceil(Math.hypot(mx, mz) / 0.4)); mx /= n; mz /= n;   // short steps so a coffee sprint can't skip through a wall
+    for (let i = 0; i < n; i++) {
+      if (ok(pl.x + mx, pl.z + mz)) { pl.x += mx; pl.z += mz; }
+      else if (ok(pl.x + mx, pl.z)) pl.x += mx;
+      else if (ok(pl.x, pl.z + mz)) pl.z += mz;
+      else break;
+    }
+    pl.bob += Math.hypot(mx, mz) * n * (boostT > 0 ? 1.9 / BOOST.k : 1.9);
   }
   function portrait() { return TOUCH && innerHeight > innerWidth; }
   function tick(now) {
@@ -1572,6 +1616,12 @@ export function startShooter(V3, app) {
       if (have.guitar) ammo.guitar = Math.min(WEAPONS.guitar.max, ammo.guitar + WEAPONS.guitar.refill * live);
       shockStep(live);
       swingStep(live);
+      if (boostT > 0) {                 // coffee: count down, speed lines of steam behind you, wider view while running
+        const was = Math.ceil(boostT); boostT = Math.max(0, boostT - live);
+        if (Math.ceil(boostT) !== was) boostHud();
+        if (!boostT) banner("FIN DU CAFE", "RETOUR AU PAS NORMAL", 1600);
+        if (pl.moving && Math.random() < live * 30) emit(pl.x + rnd(-1, 1), pl.y - rnd(0.3, 1.5), pl.z + rnd(-1, 1), 0, 0.2, 0, PAL.cream, 0.35, 0, false);
+      }
       if (Math.floor(now / 250) !== Math.floor((now - raw * 1000) / 250) && weapon !== "pistol") hud();
     }
     pl.y += (surfaceAt(pl.x, pl.z) + EYE - pl.y) * Math.min(1, dt * 12);
@@ -1584,7 +1634,11 @@ export function startShooter(V3, app) {
       camera.position.lerpVectors(flyIn.p0, eyeP, e);
       camera.quaternion.slerpQuaternions(flyIn.q0, aim(), e);
       if (k >= 1) { flyIn = null; warmUp(); warmed = now; }
-    } else { camera.position.copy(eyeP); camera.quaternion.copy(aim()); }
+    } else {
+      camera.position.copy(eyeP); camera.quaternion.copy(aim());
+      const fov = boostT > 0 && pl.moving && mode === "play" ? BOOST.fov : 70;
+      if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
+    }
     camera.updateMatrixWorld();
     // shadows, terrain detail and sky follow a point on the ground ahead of us
     camera.getWorldDirection(fwd);
@@ -1644,7 +1698,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, groundAt, surfaceAt, pols: pols.debug };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;

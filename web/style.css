@@ -231,6 +231,11 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .santa.shoot .shealth .sblocks i{width:16px;height:16px;background:#ff4a2a}
 .santa.shoot .shealth .sblocks i.on{opacity:1}
 .santa.shoot .shealth.low .sblocks{animation:sblink .5s steps(1) infinite}
+.santa.shoot .sboost{position:absolute;left:20px;bottom:76px;display:flex;align-items:baseline;gap:10px}
+.santa.shoot .sboost b{font:400 20px/1 var(--px);color:var(--cream);text-shadow:3px 3px 0 #031f29}
+.santa.shoot .sboost.low b{animation:sblink .5s steps(1) infinite}
+.santa.shoot.touch .sboost{left:auto;right:calc(150px + env(safe-area-inset-right));bottom:46px}
+.santa.shoot.skating .sboost{display:none}
 .santa.shoot .sweap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
 .santa.shoot .sweap b{font:400 20px/1 var(--px);color:var(--cream);text-shadow:3px 3px 0 #031f29}
 .santa.shoot .sslots{display:flex;gap:8px}
