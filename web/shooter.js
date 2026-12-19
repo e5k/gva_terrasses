@@ -9,6 +9,7 @@
 import { toLV95 } from "./view3d.js";
 import { startSkate } from "./skate.js";
 import { makeSwans } from "./swans.js";
+import { createStargaze } from "./stargaze.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -681,6 +682,7 @@ export function startShooter(V3, app) {
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     swans.dots(dot);
+    SG.mapDot(dot);
     g.restore();
     g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
   }
@@ -730,6 +732,16 @@ export function startShooter(V3, app) {
     place: (x, z, a) => { const [nx, nz] = nearestReach(Math.round(x), Math.round(z)); pl.x = nx; pl.z = nz; pl.y = surfaceAt(nx, nz) + EYE; yaw = a; pitch = 0; },
   }) : null;
   const best0 = best();
+  // stargazing at Parc Trembley (stargaze.js): a telescope and a blanket on the lawn
+  const SG = createStargaze({ X, V3, el, TOUCH, COL, vox, toon, nearestReach, surfaceAt, banner, pop, tone, flash,
+    game: {
+      pl, get mode() { return mode; }, set mode(v) { mode = v; last = 0; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
+      get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; },
+      score(n) { score += n; hud(); },
+      fade(dt) { if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); } },
+      hide() { for (const K of Object.values(kinds)) K.body.count = K.legs.count = 0; mugs.count = 0; vm.visible = pts.visible = tLines.visible = flashMesh.visible = false; },
+      show() { vm.visible = pts.visible = tLines.visible = true; },
+    } });
 
   // the swans of the Bains des Pâquis (swans.js): a side game with pebbles, entered by walking up to the swan on the jetty
   const swans = makeSwans({
@@ -1348,6 +1360,7 @@ export function startShooter(V3, app) {
       if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
       return;
     }
+    if (SG.tick(dt, now)) return;        // sitting on the blanket: the stargazing view owns the camera
     const live = mode === "play" ? dt : 0;
     looking = Math.max(0, looking - dt); aimAssist(live);
     if (TOUCH && (chunkT -= dt) <= 0 && !flyIn) { chunkT = 0.5; X.chunks({ cx: pl.x, cz: pl.z, radius: 520 }); }
@@ -1422,12 +1435,13 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, skate, groundAt, surfaceAt };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, skate, groundAt, surfaceAt };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
   function stop() {
     if (stopped) return; stopped = true;
+    SG.dispose();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerdown", onDown);
     removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);

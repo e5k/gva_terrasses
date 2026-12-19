@@ -187,3 +187,18 @@ Felt temperature (UTCI) for every terrace, a filter on it, plus a wind-driven Je
   Grinds lock onto rails/ledge when you come down onto them. Combos: tricks within 1.8 s, banked score = sum x count;
   best combo in localStorage `skate-best`. Villains freeze while you skate. `?mode=shoot&debug`: `__shoot.skate`
   (teleport, hold, setInput, ollie, debug).
+
+## Stargazing at Parc Trembley (2026-12-18, branch stargazing)
+Inside the street shooter. `web/stargaze.js` (self-contained, its CSS injected from the file): a telescope + blanket
+on the Parc Trembley lawn (LV95 2498975/1119395, ~30 m from the nearest crown, ~57 m from buildings). Walking onto
+the blanket sits you down (eye 0.95 m, mode "stars", villains/weapon hidden and frozen); night falls on the app's date
+(first minute with the sun < -18°), the sky turns at x30 (T: x600; real time in the telescope so targets stay put),
+past dawn a new night starts. C: constellation figures + French names (sky3d `setFigures`, data/sky/constellations.json
+from tools/constellations.py, d3-celestial BSD-3). Z / wheel / right click: telescope 70° -> 24° -> 6° -> 1.2° with an
+eyepiece mask; names the Moon (phase %) or planet in view; Jupiter shows its four Galilean moons at their true positions
+(astronomy-engine JupiterMoons). Shooting stars every few seconds (8 % fireballs); inside a real shower window
+(Quadrantids, Lyrids, Perseids, Orionids, Leonids, Geminids) most fly away from the radiant. Click/Space (tap or VOEU!
+on touch) near one = a wish (+500, fireball +2000) with a Geneva wish. E / Esc / SE LEVER stands you up beside the
+blanket at the game's previous time. Hooks in shooter.js: createStargaze(...) after `best0`, `if (SG.tick(dt, now)) return;`
+in tick, `SG.mapDot(dot)` in drawMap, `SG.dispose()` in stop. view3d gameCtx exposes `sky` and `clock()`.
+Debug: `?mode=shoot&debug` -> `__shoot.stars.enter()`, `.spawnMeteor()`, `.bodies()`, `.aimAt(dir)`.
