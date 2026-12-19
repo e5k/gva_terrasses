@@ -210,3 +210,18 @@ writes web/data/3dlite/decks.json: SITG cadastral hard surfaces / sand, landing 
 ≥ 30 % over 4 m water cells, as flat slabs at the 30th percentile of the 1 m DSM (clamped 372.9–375 m). view3d.js draws them
 with the bridges (paving colour) and exposes `gameCtx().decks`; shooter.js fills them into the walk grid before the
 buildings (cabins stay solid), one bridge code per 0.25 m height. Rerun after a rebuild of the 3D data.
+
+## Reformation Wall + paint balloons (2026-12-19, branch reform-wall)
+- `web/reformwall.js` draws the Mur des Réformateurs in the drawn model (like cathedral.js), measured on the 1 m DSM: face
+  35.5° south of east, frame origin scene (1968.75, 2389.68), lawn 378.6 m, rampart top 385.2 m + 1.45 cm/m eastwards, moat
+  116 x 2.7 m (LiDAR sees it at 377.4 m; water drawn 0.45 m below the lawn). Four 5 m reformers on the IHS pedestal, six 3 m
+  statues on pedestals in the moat, bas-reliefs, POST TENEBRAS / LUX either side, Luther and Zwingli stones, lawn slab.
+  The terrain tiles discard fragments over the wall, moat and lawn (`cutReformGround`): a heightfield crossing a vertical
+  face makes ramps, worst on the 8/16 m LOD tiles. view3d's `groundAt` is wall-aware (lawn, water, rampart top);
+  `gameCtx().reform` gives the ground, the walk-grid rings (wall = building, moat = water) and the paint layer.
+- Paint layer (`makePaint`): a 2048x176 canvas (16 px/m) laid on the wall plane, projected along the wall normal onto
+  faces that look out of the wall (MeshToon onBeforeCompile). Splats + drips; stays until the page reloads.
+- `web/balloons.js` (shooter side game, hooks next to the swans'): cart with a rainbow flag 16 m in front of the centre;
+  60 s round, colours cycle red-orange-yellow-green-blue-violet, hold to throw further. Points: wall 1, letters 2, small
+  statues 3, reformers 5 (head x2), 6 hits in a row = ARC-EN-CIEL +15, all four reformers +20, end bonus = painted % / 2.
+  Debug: `__shoot.balloons.debug` (enter, leave, throw(power), probe, timeLeft).
