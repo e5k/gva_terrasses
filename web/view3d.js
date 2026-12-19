@@ -10,6 +10,7 @@ import * as E from "./engine.js";
 import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
 import { buildCathedral, isCathedral } from "./cathedral.js";
+import { buildSkatepark } from "./skatepark.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -84,7 +85,7 @@ export async function create(container, opts) {
   const R = meta.res || 1;                 // metres per grid cell (1 m LiDAR surface, 4 m smooth ground in lite)
   const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
   const scenePos = (lon, lat) => { const [e, n] = toLV95(lon, lat); return [e - meta.x0, meta.y0 - n]; };
-  const groundAt = LITE ? (x, z) => {    // bilinear on the smooth ground grid
+  const groundAt0 = LITE ? (x, z) => {    // bilinear on the smooth ground grid
     const fx = x / R - 0.5, fz = z / R - 0.5, c = Math.floor(fx), r = Math.floor(fz), u = fx - c, v = fz - r;
     return (hAt(c, r) * (1 - u) + hAt(c + 1, r) * u) * (1 - v) + (hAt(c, r + 1) * (1 - u) + hAt(c + 1, r + 1) * u) * v;
   } : (x, z) => {   // lowest surface around (x,z): ground under trees/awnings
@@ -92,6 +93,10 @@ export async function create(container, opts) {
     for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) m = Math.min(m, hAt(c + dc, r + dr));
     return m;
   };
+  // Plainpalais skatepark (skatepark.js): the bowls from the 1 m LiDAR, cut into the smooth lite ground
+  const SKP = LITE ? await get("skatepark.json", "json").catch(() => null) : null;
+  const park = SKP && buildSkatepark(THREE, SKP, groundAt0, { colourAt: (x, z) => CLS[CL[Math.min(H - 1, Math.max(0, Math.floor(z / R))) * W + Math.min(W - 1, Math.max(0, Math.floor(x / R)))]] || CLS[0] });
+  const groundAt = park ? (x, z) => park.heightAt(x, z) ?? groundAt0(x, z) : groundAt0;
 
   // ---------------------------------------------------------------- renderer / scene
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -239,7 +244,7 @@ export async function create(container, opts) {
       const c = Math.min(W - 1, c0 + i * step), r = Math.min(H - 1, r0 + j * step), k = (j * n + i) * 3;
       let h = Z[r * W + c] * sc;
       if (step > 1) for (let dr = 0; dr < step && r + dr < H; dr++) for (let dc = 0; dc < step && c + dc < W; dc++) h = Math.max(h, Z[(r + dr) * W + c + dc] * sc);
-      pos[k] = (c + 0.5) * R; pos[k + 1] = h; pos[k + 2] = (r + 0.5) * R;
+      pos[k] = (c + 0.5) * R; pos[k + 1] = park ? park.sink(pos[k], pos[k + 2] = (r + 0.5) * R, h) : h; pos[k + 2] = (r + 0.5) * R;
       const cc = CLS[CL[r * W + c]] || CLS[0];
       col[k] = cc[0]; col[k + 1] = cc[1]; col[k + 2] = cc[2];
     }
@@ -336,6 +341,14 @@ export async function create(container, opts) {
       const eg = new LineSegmentsGeometry(); eg.setPositions(cat.edges);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
       lite.cathedral = { m, e };
+    }
+    if (park) {                            // skatepark: same toon concrete as the ground
+      const m = park.group.children[0]; m.material.dispose();
+      m.material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      scene.add(park.group); pickExtra.push(m);
+      const eg = new LineSegmentsGeometry(); eg.setPositions(park.edges);
+      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+      lite.park = { m, e };
     }
     // ------------------------------------------------------------ trees (tools/trees.py -> forest.json)
     // Cantonal inventory trees (species, height, crown) + LiDAR crowns where the inventory has none. Per tree: a
@@ -932,7 +945,7 @@ export async function create(container, opts) {
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
       // street shooter (shooter.js): raw building / bridge outlines, terraces, the class grid, and the camera clip
       // planes (first person needs a near plane in centimetres; the ink pass reads the same near/far)
-      blocks: BL, bridges: BR, terraces: T3, grid: { W, H, R, cls: CL },
+      blocks: BL, bridges: BR, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park,
       clip(near, far) {
         camera.near = near; camera.far = far; camera.updateProjectionMatrix();
         inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);

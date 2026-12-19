@@ -172,3 +172,18 @@ Felt temperature (UTCI) for every terrace, a filter on it, plus a wind-driven Je
   0.15 sideways; spray after a random break-up time, k 0.3–2), gusts from the birth time. 6000 points, 1600 on touch.
   Wind shortens it (break-up time / (1 + W/12), column drag + 0.005·W, W m/s at plume height): top ≈ 140 m calm,
   ≈ 105 m in a 40 km/h bise.
+
+## Plainpalais skatepark (2026-12-18)
+- `tools/skatepark.py` cuts the park out of the 1 m LiDAR DSM (web/data/3d) into `web/data/3dlite/skatepark.json`: 84x96 m crop,
+  cm relative to the plaine, trees/lamps filled from the neighbours. The bowl is ~2.8 m deep in the block-max DSM.
+- `web/skatepark.js` (drawn model only): Catmull-Rom to 0.5 m + one 1-2-1 blur, concrete coloured by depth and slope, ink
+  contours (bowl lips, raised tops, concrete outline), two rails and a ledge (`RAILS`, `LEDGES`, park metres). The lite ground
+  already sags into the bowls, so the park's base is a plane fitted round its border; tile vertices >9 m inside are sunk 6 m
+  (`park.sink` in tileGeom). view3d's `groundAt` is park-aware, so the shooter walks down into the bowls.
+- `web/skate.js` (shooter): a board floats on the deck at the north end. Choice card: skate rides, scooter = GAME OVER.
+  Third-person, regular stance. W push, S brake, A/D carve/spin, Space ollie, F kickflip, Esc back to the city.
+  Physics on the heightfield in 8 ms sub-steps: grip kills sideways speed, rolling back = fakie, leaving a steep wall onto
+  the flat deck = coping air (outward speed removed so you drop back in), landing >55 deg off the line or mid-flip = bail.
+  Grinds lock onto rails/ledge when you come down onto them. Combos: tricks within 1.8 s, banked score = sum x count;
+  best combo in localStorage `skate-best`. Villains freeze while you skate. `?mode=shoot&debug`: `__shoot.skate`
+  (teleport, hold, setInput, ollie, debug).

@@ -283,3 +283,15 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 .felt i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;border:1px solid #f5e9cf60}
 .felt{font-size:13px;color:var(--muted)}.felt b{color:var(--ink)}
 .feltpop{margin:4px 0}
+/* skate mode (skate.js) inside the shooter: its own score bar, the shooter HUD hidden while riding */
+.santa.shoot.skating > .sbar,.santa.shoot.skating .shealth,.santa.shoot.skating .sweap,.santa.shoot.skating .scross,
+.santa.shoot.skating .sstick,.santa.shoot.skating .stouch{display:none}
+.santa .skhelp{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);margin:0;white-space:nowrap;font:9px/1 var(--px);color:var(--cream);text-shadow:2px 2px 0 #031f29}
+.santa .skart{display:flex;justify-content:center;gap:28px;margin:0 0 16px}
+.santa .skart canvas{image-rendering:pixelated;width:132px}
+.santa .skpad{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;gap:10px}
+.santa .skpad.l{left:calc(16px + env(safe-area-inset-left))}
+.santa .skpad.r{right:calc(16px + env(safe-area-inset-right));align-items:flex-end}
+.santa .skpad .sbtn{font-size:12px;padding:18px 16px;touch-action:none}
+.santa .skpad .sbtn.big{font-size:14px;padding:26px 22px}
+.santa .skout{position:absolute;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%)}
