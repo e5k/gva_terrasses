@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+import shapely.ops
 from shapely.geometry import Polygon, box
 from shapely.strtree import STRtree
 
@@ -65,6 +66,61 @@ def polys_of(geom):
                 g = g.difference(h)
         flat += [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1]
     return flat
+
+
+def scene_poly(rs):
+    """scene rings (flat x, z lists) -> polygon, holes = rings inside the first one"""
+    pts = [list(zip(r[0::2], r[1::2])) for r in rs]
+    return shapely.make_valid(Polygon(pts[0], pts[1:]))
+
+
+def open_gates(out, ground_at):
+    """The Céard streets stop at the ramparts, so the walled city was a sealed pocket in the game. Cut a 7 m road
+    through each gate (Porte Neuve, Porte de Rive, Porte de Cornavin), from the first street inside to the open ground
+    outside: through the walls, outworks and covered way, and over the flooded ditches on a bridge, as in 1840."""
+    forts = [(f, scene_poly(f[2])) for f in out["forts"]]
+    inner = shapely.union_all([scene_poly(r) for r in out["inner"]])
+    zone = shapely.union_all([p for _, p in forts])
+    water = shapely.union_all([scene_poly(r) for r in out["water"]])
+    moat = water.intersection(zone.buffer(80))
+    env = shapely.union_all([zone, moat, *[scene_poly(r) for r in out["ditches"]]]).buffer(30).buffer(-26)
+    cuts = []
+    for f, g in forts:
+        if f[3] != "gate":
+            continue
+        c = g.centroid
+        m = inner.intersection(c.buffer(250)).centroid                          # the streets the gate serves
+        d = np.array([c.x - m.x, c.y - m.y]); d /= np.linalg.norm(d) or 1      # outwards
+        t_in = -12.0
+        while t_in > -80 and not inner.contains(shapely.Point(c.x + d[0] * t_in, c.y + d[1] * t_in)):
+            t_in -= 2
+        t_in -= 4
+        # out past the last wall, outwork or moat (the envelope closes the gaps between them)
+        t = 0.0
+        while t < 400 and env.contains(shapely.Point(c.x + d[0] * t, c.y + d[1] * t)):
+            t += 2
+        line = shapely.LineString([(c.x + d[0] * t_in, c.y + d[1] * t_in), (c.x + d[0] * (t + 8), c.y + d[1] * (t + 8))])
+        cut = line.buffer(3.5, cap_style="flat")
+        cuts.append(cut)
+        out["outer"].append([[v for x, y in np.asarray(cut.exterior.coords)[:-1] for v in (round(x, 1), round(y, 1))]])
+        over = cut.intersection(water)
+        for b in getattr(over, "geoms", [over]):
+            if b.geom_type != "Polygon" or b.area < 4:
+                continue
+            ends = [pt for pt in np.asarray(line.coords) if not water.contains(shapely.Point(*pt))]
+            deck = max(374.6, float(np.mean([ground_at(*pt) for pt in ends])) if ends else 374.6)
+            bb = b.buffer(0.5, join_style="mitre")
+            out["bridges"].append([369.0, round(deck, 2), [[v for x, y in np.asarray(bb.exterior.coords)[:-1] for v in (round(x, 1), round(y, 1))]]])
+        print(f"{f[4]}: road {t - t_in + 8:.0f} m through the fortifications")
+    cut_u = shapely.union_all(cuts)
+    nf = []
+    for f, g in forts:
+        rest = g.difference(cut_u) if g.intersects(cut_u) else g
+        for p in getattr(rest, "geoms", [rest]):
+            if p.geom_type == "Polygon" and p.area > 2:
+                nf.append([f[0], f[1], [[v for x, y in np.asarray(r.coords)[:-1] for v in (round(x, 1), round(y, 1))]
+                                        for r in [p.exterior, *p.interiors]], f[3], f[4]])
+    out["forts"] = nf
 
 
 def main():
@@ -169,10 +225,20 @@ def main():
             springs.append([round(g["x"] - x0, 1), round(y0 - g["y"], 1), {"Fontaine": 0, "Puits": 1}.get(f["attributes"]["TYPE_STRUCTURE"], 2)])
     out = {"year": YEAR, "houses": houses, "forts": forts, "bridges": bridges, "water": water, "ditches": ditches,
            "inner": inner, "outer": outer, "springs": springs}
+    open_gates(out, lambda x, z: float(g_at(x0 + x, y0 - z)))
     (WEB / "3dlite" / "old1840.json").write_text(json.dumps(out, separators=(",", ":")))
     print(f"{len(houses)} houses ({kept} with their LiDAR roof), {len(forts)} fortification parts, {len(bridges)} bridges,"
           f" {len(water)} water, {len(ditches)} ditches, {len(inner)}+{len(outer)} street polys, {len(springs)} fountains/wells")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--gates" in sys.argv:      # only re-cut the gates in an existing old1840.json made before open_gates
+        lm = json.loads((WEB / "3dlite" / "meta.json").read_text())
+        gr = np.fromfile(WEB / "3dlite" / "dsm.bin", dtype="<u2").reshape(lm["h"], lm["w"]) * lm["scale"] + lm["base"]
+        f = WEB / "3dlite" / "old1840.json"
+        out = json.loads(f.read_text())
+        open_gates(out, lambda x, z: float(gr[min(lm["h"] - 1, max(0, int(z / lm["res"]))), min(lm["w"] - 1, max(0, int(x / lm["res"])))]))
+        f.write_text(json.dumps(out, separators=(",", ":")))
+    else:
+        main()

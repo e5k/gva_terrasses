@@ -47,7 +47,12 @@ const TYPES = {
   chef: { hp: 7, speed: 3.0, range: 45, rof: 0.8, dmg: 8, pts: 5, label: "LE CHEF" },
   ss:   { hp: 3, speed: 3.6, range: 40, rof: 1.3, dmg: 6, pts: 2, label: "SS" },
   skin: { hp: 2, speed: 6.0, melee: 1.7, rof: 1.0, dmg: 6, pts: 1, label: "SKIN" },
+  // Geneva in 1840 (time car): the Duke's Savoyards come over the walls again, with period arms
+  halb: { hp: 3, speed: 4.4, melee: 2.6, rof: 1.2, dmg: 8, pts: 2, label: "HALLEBARDIER" },
+  archer: { hp: 2, speed: 3.4, range: 50, rof: 2.2, dmg: 7, pts: 2, label: "ARCHER", arrow: true },
+  capt: { hp: 7, speed: 3.2, melee: 2.0, rof: 0.9, dmg: 10, pts: 5, label: "LE CAPITAINE" },
 };
+const PAST_TYPES = ["halb", "archer", "capt"];
 const WEAPONS = {
   pistol: { name: "PETOIRE", cool: 0.28 },
   amp:    { name: "AMPLI-CANON", cool: 0.9, max: 12, regen: 6 },     // charges, +1 every regen s
@@ -59,7 +64,12 @@ const WEAPONS = {
   katana: { name: "KATANA", reach: 3.0, dmg: 4, swing: 0.38, kb: 6, multi: true },
   // the Les Paul from Lead Music: one massive power chord, a shockwave that floors every villain within radius m
   guitar: { name: "LES PAUL", max: 100, refill: 100 / 15, radius: 55, speed: 60 },   // charge %, %/s, m, m/s
+  // 1840 only (time car): no guns before their time
+  halb: { name: "HALLEBARDE", reach: 3.6, dmg: 3, swing: 0.5, kb: 10, multi: true },
+  bow: { name: "ARC", cool: 0.7, speed: 62 },                                          // s between arrows, m/s
 };
+const ORDER_PAST = ["bow", "halb", "hammer"];
+const isMelee = w => MELEE.includes(w) || w === "halb";
 
 export function startShooter(V3, app) {
   const X = V3.gameCtx(), { THREE, scene, camera, controls, canvas } = X;
@@ -146,13 +156,15 @@ export function startShooter(V3, app) {
   }
 
   // coarse 2 m grid: passable cells, the part reachable from the start, and a flow field towards the player
-  const CW = SX >> 1, CH = (SZ + NZ) >> 1, pass = new Uint8Array(CW * CH);
+  const CW = SX >> 1, CH = (SZ + NZ) >> 1, pass0 = new Uint8Array(CW * CH);
+  let pass = pass0;
   for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
     const i = 2 * r * SX + 2 * c;
     pass[r * CW + c] = (walk(occ[i]) + walk(occ[i + 1]) + walk(occ[i + SX]) + walk(occ[i + SX + 1])) >= 2 ? 1 : 0;
   }
   const [sx0, sz0] = X.lv95ToScene(...toLV95(...START));
-  const reach = new Uint8Array(CW * CH);
+  const reach0 = new Uint8Array(CW * CH);
+  let reach = reach0;
   function nearestPass(x, z, max = 80) {   // nearest passable coarse cell centre (scene coords)
     const c0 = x >> 1, r0 = (z + NZ) >> 1;
     for (let d = 0; d < max; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
@@ -222,6 +234,7 @@ export function startShooter(V3, app) {
     oxblood: 0x5a1418, stitch: 0xe8c23a, stub: 0xb8987c, gun: 0x2b2d2f, gunL: 0x55595c, amber: PAL.amber, cream: PAL.cream,
     foam: 0xfbf3df, beer: 0xe0a028, glass: 0xc8dde0, teal: PAL.teal, steel: PAL.steel, tolex: 0x1c1c1c, orange: PAL.orange,
     coffee: 0x3b2214, crema: 0xb07a45,
+    savoy: 0xb8202a, savoyD: 0x861820, hose: 0x2a3550, wood: 0x7a5530, jerkin: 0x5a6b3a, beard: 0x5a3a1e, plume: 0xe8402a,
   };
   // the old blocky cross, as 5x5 voxels on a white square: stylised, pixel-art, never a crisp emblem
   const CROSS = ["X.XXX", "X.X..", "XXXXX", "..X.X", "XXX.X"];
@@ -314,6 +327,50 @@ export function startShooter(V3, app) {
         [-0.12, -0.9, -0.12, 0.12, -0.6, 0.12, COL.oxblood], [-0.12, -0.9, -0.12, 0.12, -0.82, 0.24, COL.oxblood],
         [-0.125, -0.885, -0.125, 0.125, -0.87, 0.245, COL.stitch]],
     },
+  };
+  // the Savoyards: red with the white cross of Savoy, morion helmets, period arms (1840 only)
+  const savoyCross = (z, y) => [[-0.03, y - 0.2, z, 0.03, y + 0.2, z + 0.012, COL.white], [-0.15, y - 0.03, z, 0.15, y + 0.03, z + 0.012, COL.white]];
+  const morion = (crest = COL.silver) => [[-0.17, 1.74, -0.17, 0.17, 1.86, 0.17, COL.silver], [-0.25, 1.72, -0.25, 0.25, 1.75, 0.25, COL.silver],
+    [-0.02, 1.86, -0.16, 0.02, 1.97, 0.16, crest]];
+  const savoyHead = [[-0.15, 1.47, -0.15, 0.15, 1.75, 0.15, COL.skin], ...face(), [-0.11, 1.49, 0.15, 0.11, 1.56, 0.17, COL.beard],
+    [-0.08, 1.56, 0.15, 0.08, 1.585, 0.165, COL.beard]];
+  const savoyLeg = [[-0.1, -0.9, -0.1, 0.1, 0, 0.1, COL.hose], [-0.11, -0.9, -0.11, 0.11, -0.5, 0.11, COL.belt], [-0.11, -0.9, -0.11, 0.11, -0.82, 0.2, COL.belt]];
+  MODELS.halb = {
+    body: [
+      [-0.25, 0.88, -0.14, 0.25, 1.46, 0.14, COL.savoy], [-0.255, 0.97, -0.145, 0.255, 1.03, 0.145, COL.belt], ...savoyCross(0.14, 1.22),
+      [-0.39, 0.97, -0.07, -0.25, 1.45, 0.07, COL.savoy], [-0.38, 0.88, -0.06, -0.26, 0.97, 0.06, COL.skin],
+      [0.25, 1.2, -0.07, 0.39, 1.45, 0.2, COL.savoy], [0.26, 1.16, 0.15, 0.38, 1.27, 0.3, COL.skin],
+      [0.3, 0.35, 0.2, 0.34, 2.6, 0.24, COL.wood],                                                       // the halberd
+      [0.3, 2.18, 0.24, 0.34, 2.46, 0.44, COL.silver], [0.3, 2.28, 0.08, 0.34, 2.36, 0.2, COL.silver], [0.31, 2.6, 0.21, 0.33, 2.86, 0.23, COL.silver],
+      ...savoyHead, ...morion(),
+    ],
+    leg: savoyLeg,
+  };
+  MODELS.archer = {
+    body: [
+      [-0.25, 0.88, -0.14, 0.25, 1.46, 0.14, COL.jerkin], [-0.255, 0.97, -0.145, 0.255, 1.03, 0.145, COL.belt],
+      [-0.1, 1.12, 0.14, 0.1, 1.32, 0.152, COL.savoy], [-0.02, 1.14, 0.152, 0.02, 1.3, 0.16, COL.white], [-0.08, 1.2, 0.152, 0.08, 1.24, 0.16, COL.white],
+      [-0.39, 1.25, -0.07, -0.25, 1.45, 0.3, COL.jerkin], [-0.38, 1.22, 0.28, -0.26, 1.34, 0.42, COL.skin],            // bow arm, out front
+      [-0.34, 0.7, 0.36, -0.3, 1.9, 0.4, COL.wood], [-0.34, 0.68, 0.3, -0.3, 0.75, 0.4, COL.wood], [-0.34, 1.85, 0.3, -0.3, 1.92, 0.4, COL.wood],
+      [-0.325, 0.72, 0.29, -0.315, 1.9, 0.3, COL.white],                                                              // string
+      [0.25, 1.27, -0.07, 0.39, 1.45, 0.07, COL.jerkin], [0.26, 1.18, -0.06, 0.38, 1.3, 0.12, COL.skin],
+      [0.04, 1.0, -0.26, 0.16, 1.55, -0.14, COL.belt], [0.05, 1.55, -0.25, 0.15, 1.65, -0.15, COL.white],             // quiver
+      ...savoyHead,
+      [-0.2, 1.73, -0.2, 0.2, 1.77, 0.2, COL.jerkin], [-0.15, 1.77, -0.15, 0.15, 1.88, 0.15, COL.jerkin],               // felt hat
+      [0.1, 1.8, -0.05, 0.13, 2.02, 0.0, COL.plume],
+    ],
+    leg: savoyLeg,
+  };
+  MODELS.capt = {
+    body: [
+      [-0.27, 0.88, -0.15, 0.27, 1.47, 0.15, COL.silver], [-0.27, 0.86, -0.15, 0.27, 0.98, 0.15, COL.savoyD],          // cuirass
+      [-0.24, 0.55, -0.22, 0.24, 1.45, -0.16, COL.savoy], ...savoyCross(-0.235, 1.05).map(b => [b[0], b[1], -0.235, b[3], b[4], -0.223, b[6]]),
+      [-0.4, 0.97, -0.08, -0.26, 1.46, 0.08, COL.silver], [-0.39, 0.88, -0.06, -0.27, 0.97, 0.06, COL.skin],
+      [0.26, 1.22, -0.08, 0.4, 1.46, 0.22, COL.silver], [0.27, 1.18, 0.16, 0.39, 1.3, 0.3, COL.skin],
+      [0.31, 1.22, 0.28, 0.35, 1.28, 1.15, COL.silver], [0.27, 1.2, 0.26, 0.39, 1.3, 0.3, COL.amber],                  // sword
+      ...savoyHead, ...morion(COL.plume), [-0.03, 1.9, -0.22, 0.03, 2.08, -0.1, COL.plume],
+    ],
+    leg: savoyLeg,
   };
   const mats = [];
   function toon(extra = {}) {         // Lambert with emissive scaled by the vertex colour, so villains read at night
@@ -419,6 +476,18 @@ export function startShooter(V3, app) {
     // slung low across you: body bottom right, neck up to the left and away, a fretting hand on the neck
     guitar: vox([...lesPaul, [0.03, 0.06, 0.036, 0.075, 0.1, 0.07, COL.skin], [-0.025, 0.36, -0.02, 0.025, 0.4, 0.03, COL.skin]])
       .translate(0, -0.11, 0).scale(0.6, 0.6, 0.6).rotateX(-0.75).rotateZ(0.95).translate(0.01, -0.045, 0.0),
+    // 1840: a long halberd held up, a bow with an arrow nocked (held across, left of centre)
+    halb: vox([[-0.016, -0.3, -0.016, 0.016, 0.75, 0.016, COL.wood], [-0.01, 0.55, -0.02, 0.01, 0.7, 0.14, COL.silver],
+      [-0.01, 0.6, -0.1, 0.01, 0.65, -0.02, COL.silver], [-0.006, 0.75, -0.01, 0.006, 0.88, 0.01, COL.silver],
+      [-0.035, -0.17, -0.035, 0.035, -0.07, 0.035, COL.skin], [-0.035, 0.12, -0.035, 0.035, 0.2, 0.035, COL.skin]])
+      .scale(0.5, 0.5, 0.5).translate(0, -0.02, 0),
+    // the bow held out to the left, canted, an arrow on the string (the drawing hand sits low by your cheek)
+    bow: vox([[-0.012, -0.03, -0.012, 0.012, 0.03, 0.012, COL.wood], [-0.01, 0.03, 0.0, 0.01, 0.17, 0.02, COL.wood], [-0.009, 0.17, 0.02, 0.009, 0.26, 0.05, COL.wood],
+      [-0.01, -0.17, 0.0, 0.01, -0.03, 0.02, COL.wood], [-0.009, -0.26, 0.02, 0.009, -0.17, 0.05, COL.wood],
+      [-0.002, -0.26, 0.05, 0.002, 0.26, 0.055, COL.white],
+      [-0.005, -0.005, -0.06, 0.005, 0.005, 0.22, COL.wood], [-0.009, -0.009, -0.09, 0.009, 0.009, -0.06, COL.silver],
+      [-0.025, -0.04, -0.02, 0.025, 0.04, 0.025, COL.skin]])
+      .rotateZ(0.3).scale(0.55, 0.55, 0.55).translate(-0.2, 0.1, -0.1),
   };
   // an open hand, for slapping politicians at the Place des Nations
   const HAND = vox([[-0.05, -0.03, -0.3, 0.06, 0.0, -0.16, COL.skin], [-0.045, -0.025, -0.38, -0.025, -0.005, -0.3, COL.skin],
@@ -426,6 +495,38 @@ export function startShooter(V3, app) {
     [0.042, -0.025, -0.36, 0.06, -0.005, -0.3, COL.skin], [0.06, -0.025, -0.26, 0.1, -0.005, -0.2, COL.skin],
     [-0.05, -0.04, -0.17, 0.06, 0.01, -0.02, COL.white], [-0.055, -0.05, -0.04, 0.065, 0.02, 0.12, 0x2b2d2f]]);
   let slapT = 0;
+  // arrows (1840): yours fly with a little drop and stick in walls; the archers' are aimed like the gunmen's shots
+  const arrowMesh = new THREE.InstancedMesh(vox([[-0.022, -0.022, -0.4, 0.022, 0.022, 0.4, COL.wood], [-0.03, -0.03, 0.4, 0.03, 0.03, 0.5, COL.silver],
+    [-0.002, -0.05, -0.42, 0.002, 0.05, -0.3, COL.white], [-0.05, -0.002, -0.42, 0.05, 0.002, -0.3, COL.white]]), toon({ emissive: 0x6a6a6a }), 48);
+  arrowMesh.count = 0; arrowMesh.frustumCulled = false; scene.add(arrowMesh);
+  const arrows = [], aDir = new THREE.Vector3(), aQ = new THREE.Quaternion(), aZ = new THREE.Vector3(0, 0, 1), aM = new THREE.Matrix4(), aS = new THREE.Vector3(1, 1, 1);
+  function stepArrows(dt) {
+    for (let k = arrows.length - 1; k >= 0; k--) {
+      const a = arrows[k]; a.t += dt;
+      if (a.stuck) { if ((a.stuck -= dt) <= 0) arrows.splice(k, 1); continue; }
+      if (a.mine) a.v.y -= 6 * dt;
+      const sp = a.v.length(), step = sp * dt; aDir.copy(a.v).divideScalar(sp || 1);
+      if (a.mine) {
+        const h = rayEnemy(a.p, aDir, step);
+        if (h) {
+          damage(h.e, h.head ? 3 : 2, aDir.x * 3, aDir.z * 3, 0.3);
+          if (h.head) pop("EN PLEIN CASQUE!", "small");
+          for (let j = 0; j < 10; j++) { const [x, y, z] = sph(); emit(h.e.x, a.p.y, h.e.z, x * 3, Math.abs(y) * 3, z * 3, j % 2 ? PAL.cream : COL.red, 0.5); }
+          arrows.splice(k, 1); continue;
+        }
+      } else if ((a.left -= step) <= 0) { if (a.hitIt) hurt(a.dmg, a.from); arrows.splice(k, 1); continue; }
+      const w = wallHit(a.p, aDir, step + 0.3);
+      if (w < step + 0.3 || a.t > 4) {
+        a.p.addScaledVector(aDir, Math.min(step, w)); a.stuck = 5;
+        for (let j = 0; j < 5; j++) { const [x, y, z] = sph(); emit(a.p.x, a.p.y, a.p.z, x * 2, Math.abs(y) * 2, z * 2, 0x9aa7ab, 0.4); }
+        continue;
+      }
+      a.p.addScaledVector(aDir, step); a.q = (a.q || new THREE.Quaternion()).setFromUnitVectors(aZ, aDir);
+    }
+    let n = 0;
+    for (const a of arrows) { if (n >= 48 || !a.q) continue; arrowMesh.setMatrixAt(n++, aM.compose(a.p, a.q, aS)); }
+    arrowMesh.count = n; arrowMesh.instanceMatrix.needsUpdate = true;
+  }
   const vmMat = toon({ emissive: 0x555555 });
   const vm = new THREE.Mesh(VM.pistol, vmMat); vm.renderOrder = 9; scene.add(vm);
   const flashMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
@@ -648,6 +749,7 @@ export function startShooter(V3, app) {
     kill() { [523, 392, 262, 131].forEach((f, k) => tone(f, 0.09, 0.14, "square", k * 0.06)); noise(0.3, 900, 120, 0.7, 0.4, "lowpass"); },
     hurt() { tone(160, 0.22, 0.2, "square", 0, 0, 55); noise(0.1, 600, 200, 1, 0.3, "lowpass"); },
     punch(pan) { noise(0.08, 500, 120, 1.2, 0.6, "lowpass", pan); },
+    bow(pan = 0, vol = 1) { tone(196, 0.14, 0.12 * vol, "triangle", 0, pan, 98); noise(0.12, 3000, 800, 1, 0.3 * vol, "bandpass", pan); },
     zoom() { [262, 330, 392, 523, 659, 784, 1047].forEach((f, k) => tone(f, 0.07, 0.12, "square", 0.55 + k * 0.05)); },
     gulp() { [180, 150, 170].forEach((f, k) => tone(f, 0.1, 0.18, "sine", k * 0.14, 0, f * 0.6)); tone(95, 0.45, 0.16, "sawtooth", 0.5, 0, 70); },
     empty() { tone(1400, 0.03, 0.06); },
@@ -707,7 +809,7 @@ export function startShooter(V3, app) {
     swap.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); hold.menu = false; clearTimeout(hold.t); hold.t = setTimeout(() => { hold.menu = true; if (mode === "play") openMenu(); }, 450); });
     swap.addEventListener("pointerup", e => {
       e.stopPropagation(); clearTimeout(hold.t); if (hold.menu || mode !== "play") return;
-      const order = ORDER.filter(w => have[w]); setWeapon(order[(order.indexOf(weapon) + 1) % order.length]);
+      const order = ORD.filter(w => have[w]); setWeapon(order[(order.indexOf(weapon) + 1) % order.length]);
     });
     q(".spause").addEventListener("click", e => { e.stopPropagation(); if (mode === "play") pause(); });
   }
@@ -811,7 +913,8 @@ export function startShooter(V3, app) {
   const pl = { x: sx0, z: sz0, y: 0, hp: 100, bob: 0, shake: 0, moving: 0 };
   let playT = 0, score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
   let weapon = "pistol", coolT = 0, recoil = 0, firing = false;
-  const have = Object.fromEntries(ORDER.map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0, guitar: 0 };
+  let ORD = ORDER;                       // the weapons of the current era (ORDER_PAST in 1840)
+  const have = Object.fromEntries([...ORDER, "bow", "halb"].map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0, guitar: 0 };
   let swingT = 0, swingHit = false, awarded = false, boostT = 0;
   const enemies = [];
   const mugCool = new Map(); let shownMugs = [], mugT = 0, flowT = 0, mapT = 0;
@@ -869,7 +972,7 @@ export function startShooter(V3, app) {
       busy: () => swans.active || balloons?.active || past, score(n) { score += n; hud(); },
       hands(on) { vm.visible = on; flashMesh.visible = false; },
       fade(dt) { if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); } },
-      frame(dt) { stepParticles(dt); stepTracers(dt); if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); } },
+      frame(dt) { stepParticles(dt); stepTracers(dt); stepArrows(dt); if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); } },
     } });
 
   // the swans of the Bains des Pâquis (swans.js): a side game with pebbles, entered by walking up to the swan on the jetty
@@ -909,14 +1012,50 @@ export function startShooter(V3, app) {
     }
     pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0;
   }
+  // 1840: the coarse passable grid and the part reachable from the Plaine (built once, on the first jump)
+  let past2 = null;
+  function pastGrid() {
+    const P2 = new Uint8Array(CW * CH), R2 = new Uint8Array(CW * CH), q = new Int32Array(CW * CH);
+    for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
+      const x = 2 * c + 0.5, z = 2 * r - NZ + 0.5;
+      P2[r * CW + c] = (walk(code(x, z)) + walk(code(x + 1, z)) + walk(code(x, z + 1)) + walk(code(x + 1, z + 1))) >= 2 ? 1 : 0;
+    }
+    let s = -1;
+    for (let d = 0; d < 60 && s < 0; d++) for (let k = 0; k < 16; k++) {
+      const c = (1630 + Math.cos(k / 2.55) * d * 2) >> 1, r = (2900 + Math.sin(k / 2.55) * d * 2 + NZ) >> 1;
+      if (c >= 0 && r >= 0 && c < CW && r < CH && P2[r * CW + c]) { s = r * CW + c; break; }
+    }
+    let h = 0, t = 0; if (s >= 0) { R2[s] = 1; q[t++] = s; }
+    while (h < t) {
+      const i = q[h++], c = i % CW, r = (i / CW) | 0;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= CW || rr >= CH) continue;
+        const j = rr * CW + cc; if (!R2[j] && P2[j]) { R2[j] = 1; q[t++] = j; }
+      }
+    }
+    return { pass: P2, reach: R2 };
+  }
+  let kit = null;                        // the weapons of the present, kept while we are in 1840
+  function slots() { q(".sslots").innerHTML = ORD.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join(""); }
   function timeJump() {
     if (!oldData) return;
     past = !past;
+    enemies.length = 0; tracers.length = 0; arrows.length = 0; toSpawn = 0; spawnT = 2.5;
+    hoseOn(false); sawOn(false); swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     if (past) {
       OG ??= makeOldGeneva({ X, THREE, scene, D: oldData, SX, SZ });
       OG.enter(); OCC = OG.occ; BRS = OG.BR; mapNow = OG.mapBase;
-      enemies.length = 0; tracers.length = 0;
-    } else { OG.leave(); OCC = occ; BRS = BR; mapNow = mapBase; }
+      past2 ??= pastGrid(); pass = past2.pass; reach = past2.reach;
+      kit = { weapon, have: { ...have } };
+      for (const w in have) have[w] = false;
+      for (const w of ORDER_PAST) have[w] = true;
+      ORD = ORDER_PAST; weapon = "bow"; vm.geometry = VM.bow;
+    } else {
+      OG.leave(); OCC = occ; BRS = BR; mapNow = mapBase; pass = pass0; reach = reach0;
+      if (kit) { Object.assign(have, kit.have); for (const w of ["bow", "halb"]) have[w] = false; weapon = kit.weapon; vm.geometry = VM[weapon]; kit = null; }
+      ORD = ORDER;
+    }
+    slots(); hud();
     signGroup.visible = !past; mugs.count = 0;
     for (const c of cacheMeshes) c.m.visible = !past && !c.taken;
     for (const c of cups) c.m.visible = !past;
@@ -925,7 +1064,8 @@ export function startShooter(V3, app) {
   const car = X.lite && X.setEra ? startTimecar({ X, THREE, scene, camera, controls, vox, toon, PAL, emit, burst, flash, TOUCH, el,
     snd: { audio, noise, tone, noiseSrc, master: () => master },
     card, banner, pop, hideCard: () => { q(".scard").hidden = true; },
-    keys: { has: c => KEYS.has(c) }, free, surfaceAt, year: 1840, past: () => past, jump: timeJump, shake: k => { pl.shake = Math.max(pl.shake, k); },
+    keys: { has: c => KEYS.has(c) }, free, surfaceAt,
+    good: (x, z) => { const c = x >> 1, r = (z + NZ) >> 1; return code(x, z) === 0 && c >= 0 && r >= 0 && c < CW && r < CH && reach[r * CW + c] === 1; }, year: 1840, past: () => past, jump: timeJump, shake: k => { pl.shake = Math.max(pl.shake, k); },
     setMode: m => { mode = m; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
     unlock: () => { menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300); },
     resume: () => { q(".scard").hidden = true; mode = "play"; last = 0; hud(); if (!TOUCH) canvas.requestPointerLock?.(); },
@@ -950,8 +1090,9 @@ export function startShooter(V3, app) {
 
   // ---------------------------------------------------------------- villains
   const eTmp = new THREE.Vector3(), eDir = { x: 0, z: 0 }, eye3 = new THREE.Vector3(), plEye = new THREE.Vector3();
-  function spawnOne() {
-    const r = Math.random(), type = wave >= 2 && !enemies.some(e => e.type === "chef") && r < 0.12 + wave * 0.02 ? "chef" : r < 0.55 ? "skin" : "ss";
+  function spawnOne(force) {
+    const r = Math.random(), boss = past ? "capt" : "chef";
+    const type = force || (wave >= 2 && !enemies.some(e => e.type === boss) && r < 0.12 + wave * 0.02 ? boss : past ? (r < 0.55 ? "halb" : "archer") : r < 0.55 ? "skin" : "ss");
     let spot = null;
     for (let k = 0; k < 80 && !spot; k++) {    // anywhere round you, 35-170 m off, apart from the others, out of sight if we can
       const a = rnd(0, Math.PI * 2), d = 35 + 115 * Math.sqrt(Math.random()), x = pl.x + Math.sin(a) * d, z = pl.z - Math.cos(a) * d;
@@ -962,13 +1103,13 @@ export function startShooter(V3, app) {
       spot = [x, z, y];
     }
     if (!spot) return false;
-    const T = TYPES[type], hp = T.hp + (type === "chef" ? Math.floor(wave / 3) : 0);
+    const T = TYPES[type], hp = T.hp + (type === "chef" || type === "capt" ? Math.floor(wave / 3) : 0);
     // about half start on patrol, strolling the streets until they see or hear you (or lose patience)
     const patrol = Math.random() < 0.7 ? rnd(5, 25) : 0;
     enemies.push({ type, T, x: spot[0], z: spot[1], y: spot[2], yaw: rnd(-Math.PI, Math.PI), hp, hp0: hp, cool: rnd(0.8, 2.5), see: false, seeT: rnd(0, 0.3),
       ph: rnd(0, 6), hitT: 0, stun: 0, kx: 0, kz: 0, stuck: 0, side: Math.random() < 0.5 ? -1 : 1, pace: rnd(0.85, 1.15),
       patrol, head: rnd(-Math.PI, Math.PI), headT: rnd(2, 5), direct: false });
-    return true;
+    return enemies[enemies.length - 1];
   }
   function nextWave() {
     wave++; toSpawn = Math.min(40, 3 + wave * 2); spawnT = rnd(0.3, 1.2);
@@ -1088,6 +1229,14 @@ export function startShooter(V3, app) {
     }
     if (!e.see || dist > T.range) return;
     e.cool = T.rof * rnd(0.8, 1.4);
+    if (T.arrow) {                       // a Savoyard archer: a real arrow you can see coming
+      const from = new THREE.Vector3(e.x + Math.sin(e.yaw) * 0.5 - Math.cos(e.yaw) * 0.3, e.y + 1.35, e.z + Math.cos(e.yaw) * 0.5 + Math.sin(e.yaw) * 0.3);
+      const chance = clamp(0.6 - dist / 90 + wave * 0.015 - (pl.moving > 0.5 ? 0.2 : 0), 0.08, 0.7), hitIt = Math.random() < chance;
+      const aim = plEye.clone().add(new THREE.Vector3(hitIt ? 0 : rnd(-1.8, 1.8), hitIt ? -0.3 : rnd(-0.6, 1.2), hitIt ? 0 : rnd(-1.8, 1.8)));
+      const v = aim.clone().sub(from), L = v.length();
+      arrows.push({ p: from, v: v.multiplyScalar(38 / L), mine: false, t: 0, stuck: 0, left: L, hitIt, dmg: T.dmg, from: e });
+      sfx.bow(pan(e), Math.min(1, 20 / dist)); return;
+    }
     const muzzle = eTmp.set(e.x + Math.sin(e.yaw) * 0.8 + Math.cos(e.yaw) * 0.32, e.y + 1.37, e.z + Math.cos(e.yaw) * 0.8 - Math.sin(e.yaw) * 0.32);
     const chance = clamp(0.62 - dist / 85 + wave * 0.015 - (pl.moving > 0.5 ? 0.15 : 0), 0.07, 0.75);
     const hitIt = Math.random() < chance;
@@ -1107,17 +1256,20 @@ export function startShooter(V3, app) {
     e.hp -= d; e.hitT = 0.12; e.kx += kx; e.kz += kz; e.stun = Math.max(e.stun, stun); e.see = true; e.patrol = 0;
     if (e.hp <= 0) {
       const i = enemies.indexOf(e); if (i >= 0) enemies.splice(i, 1);
-      const cols = { chef: [COL.coat, COL.coatD, COL.skin, COL.hair, COL.red], ss: [COL.black, COL.blackL, COL.skin, COL.silver, COL.red], skin: [COL.red, COL.jeans, COL.skin, COL.oxblood, COL.white] }[e.type];
-      burst(e.x, e.y, e.z, cols, e.type === "chef" ? 140 : 80, 6);
+      const cols = { chef: [COL.coat, COL.coatD, COL.skin, COL.hair, COL.red], ss: [COL.black, COL.blackL, COL.skin, COL.silver, COL.red], skin: [COL.red, COL.jeans, COL.skin, COL.oxblood, COL.white],
+        halb: [COL.savoy, COL.white, COL.silver, COL.hose, COL.skin], archer: [COL.jerkin, COL.savoy, COL.white, COL.wood, COL.skin], capt: [COL.silver, COL.savoy, COL.white, COL.plume, COL.skin] }[e.type];
+      const boss = e.type === "chef" || e.type === "capt";
+      burst(e.x, e.y, e.z, cols, boss ? 140 : 80, 6);
       score += e.T.pts; kills++;
-      pop(`+${e.T.pts * 100} ${WORDS[(Math.random() * WORDS.length) | 0]}`, e.type === "chef" ? "big" : "");
+      pop(`+${e.T.pts * 100} ${WORDS[(Math.random() * WORDS.length) | 0]}`, boss ? "big" : "");
       if (e.type === "chef") banner("LE CHEF EST TOMBE!", `+${e.T.pts * 100}`, 1800, "boom");
+      if (e.type === "capt") banner("LE CAPITAINE EST TOMBE!", `+${e.T.pts * 100} · VIVE GENEVE!`, 1800, "boom");
       sfx.kill(); hud();
     } else sfx.hit();
   }
   function placeEnemies(now) {
     const M = new THREE.Matrix4(), L = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), V = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0);
-    const cnt = { chef: 0, ss: 0, skin: 0 };
+    const cnt = Object.fromEntries(Object.keys(kinds).map(k => [k, 0]));
     for (const e of enemies) {
       const K = kinds[e.type], i = cnt[e.type]++;
       if (i >= MAXE) continue;
@@ -1159,6 +1311,13 @@ export function startShooter(V3, app) {
       coolT = 0.45; slapT = 0.32; vm.geometry = HAND; recoil = 0; hoseOn(false); sawOn(false); pl.shake = 0.06; return;
     }
     camera.getWorldDirection(fwd); ro.copy(camera.position);
+    if (weapon === "bow") {
+      if (coolT > 0 || !firing) return;
+      coolT = WEAPONS.bow.cool; recoil = 0.8; sfx.bow();
+      const m = muzzlePos(eTmp), sp = WEAPONS.bow.speed;
+      arrows.push({ p: m.clone(), v: fwd.clone().multiplyScalar(sp).add(new THREE.Vector3(0, 1.2, 0)), mine: true, t: 0, stuck: 0 });
+      alertNear(25); return;
+    }
     if (weapon === "pistol") {
       if (coolT > 0 || !firing) return;
       coolT = WEAPONS.pistol.cool; recoil = 1; showFlash(); sfx.pistol();
@@ -1210,7 +1369,7 @@ export function startShooter(V3, app) {
         if (Math.random() < dt * 30) { const [a, b, c] = sph(); emit(e.x, e.y + 1.1, e.z, a * 3, Math.abs(b) * 3, c * 3, COL.red, 0.5); }
         if (e.sawD >= 1) { e.sawD -= 1; damage(e, 1, 0, 0, 0.2); }
       }
-    } else if (MELEE.includes(weapon)) {
+    } else if (isMelee(weapon)) {
       if (coolT > 0 || !firing || swingT > 0) return;
       const W = WEAPONS[weapon]; swingT = W.swing; swingHit = false; coolT = W.swing + 0.05; sfx.swing();
     } else if (weapon === "jet") {
@@ -1393,7 +1552,7 @@ export function startShooter(V3, app) {
   };
   const onWheel = e => {
     if (mode !== "play") return;
-    const order = ORDER.filter(w => have[w]), i = order.indexOf(weapon);
+    const order = ORD.filter(w => have[w]), i = order.indexOf(weapon);
     setWeapon(order[(i + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length]);
   };
   const KEYS = new Set();
@@ -1408,7 +1567,7 @@ export function startShooter(V3, app) {
       if (!down && mode === "play") firing = false;
       e.preventDefault(); return;
     }
-    if (down && /^Digit[1-8]$/.test(e.code)) { if (mode === "menu") { pickWeapon(ORDER[+e.code.slice(5) - 1]); } else setWeapon(ORDER[+e.code.slice(5) - 1]); return; }
+    if (down && /^Digit[1-8]$/.test(e.code)) { if (mode === "menu") { pickWeapon(ORD[+e.code.slice(5) - 1]); } else if (ORD[+e.code.slice(5) - 1]) setWeapon(ORD[+e.code.slice(5) - 1]); return; }
     if (down && (e.code === "Tab" || e.code === "KeyQ")) { e.preventDefault(); if (mode === "play") openMenu(); else if (mode === "menu") closeMenu(); return; }
     KEYS.run = e.shiftKey;
     if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
@@ -1453,9 +1612,9 @@ export function startShooter(V3, app) {
     mode = "menu"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300);
     const c = q(".scard");
-    c.innerHTML = `<h3>ARMES</h3><div class="smenu">${ORDER.map((w, k) => `<button class="sbtn ${w === weapon ? "on" : ""}" data-a="w:${w}" type="button" ${have[w] ? "" : "disabled"}>
+    c.innerHTML = `<h3>ARMES</h3><div class="smenu">${ORD.map((w, k) => `<button class="sbtn ${w === weapon ? "on" : ""}" data-a="w:${w}" type="button" ${have[w] ? "" : "disabled"}>
       <span>${k + 1}</span>${have[w] ? WEAPONS[w].name : "???"}</button>`).join("")}</div>
-      <p class="shelp">${MELEE.filter(w => have[w]).length}/4 ARMES DE MELEE CACHEES EN VILLE</p>
+      <p class="shelp">${past ? "GENEVE 1840 · PAS D'ARMES A FEU AVANT LEUR TEMPS" : `${MELEE.filter(w => have[w]).length}/4 ARMES DE MELEE CACHEES EN VILLE`}</p>
       <div class="sbtns"><button class="sbtn" data-a="close" type="button">RETOUR (TAB)</button></div>`;
     c.hidden = false;
   }
@@ -1495,6 +1654,7 @@ export function startShooter(V3, app) {
     goFull(); audio(); ac?.resume?.(); document.activeElement?.blur?.();
     q(".scard").hidden = true; clearInterval(faceT);
     if (mode === "over") {              // back to the start, weapons hidden again
+      if (past) timeJump();             // a new game starts in the present
       toStart();
       for (const c of cacheMeshes) if (!spotList.includes(c)) { c.taken = false; c.m.visible = true; }
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
@@ -1518,7 +1678,7 @@ export function startShooter(V3, app) {
     mode = "over"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); flash(0xff2a1a, 0.5);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     const rec = score > best(); if (rec) localStorage.setItem(BEST_KEY, String(score));
-    card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p><p>NIVEAU ${wave} · ${kills} NAZIS A TERRE</p>
+    card(`<h3 class="sjump">GAME OVER</h3><p>SCORE ${String(score * 100).padStart(6, "0")}</p><p>NIVEAU ${wave} · ${kills} ${past ? "SAVOYARDS" : "NAZIS"} A TERRE</p>
       ${rec ? `<p class="sinvite">NEW HI-SCORE!</p>` : ""}`, [["PLAY AGAIN", "play", "on"], ["QUIT", "quit"]]);
     sfx[rec ? "fanfare" : "over"]();
   }
@@ -1591,13 +1751,13 @@ export function startShooter(V3, app) {
       loadUI();
     }
     if (mode === "skate") {             // riding the skatepark: skate.js has the camera; the villains wait
-      skate.tick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); updateSigns(dt); turnArrows();
+      skate.tick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); stepArrows(dt); updateSigns(dt); turnArrows();
       if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
       if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
       return;
     }
     if (mode === "drive") {             // at the wheel of the time-travel car: timecar.js has the camera; the villains wait
-      car.tick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); updateSigns(dt); turnArrows();
+      car.tick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); stepArrows(dt); updateSigns(dt); turnArrows();
       if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
       if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
       return;
@@ -1650,9 +1810,9 @@ export function startShooter(V3, app) {
       // no waves: the streets round you keep a population of villains, growing with your kills and time played
       playT += dt;
       const lvl = 1 + Math.floor(kills / 8);
-      if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? "LE CHEF ROMPT LES RANGS!" : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
+      if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? (past ? "LE CAPITAINE ROMPT LES RANGS!" : "LE CHEF ROMPT LES RANGS!") : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
       const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45));
-      if (!swans.active && !balloons?.active && !past && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
+      if (!swans.active && !balloons?.active && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
     for (const e of [...enemies]) {
@@ -1673,7 +1833,7 @@ export function startShooter(V3, app) {
     }
     car?.pickup(dt, now, pl, mode === "play");
     updateSigns(dt); turnArrows();
-    stepParticles(dt); stepTracers(dt);
+    stepParticles(dt); stepTracers(dt); stepArrows(dt);
     // weapon in hand: bob, recoil, kick
     recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
     vmOff.set(0.2 + Math.cos(pl.bob * 0.5) * 0.012 * pl.moving, -0.19 + bobY * 0.3 - Math.abs(recoil) * 0.02 - (recoil < 0 ? 0.25 * -recoil : 0), -0.36 + recoil * 0.05);
@@ -1686,7 +1846,7 @@ export function startShooter(V3, app) {
     } else if (swans.active || balloons?.active) {   // a pebble or a balloon: drawn back while you hold the throw
       const c = (balloons?.active ? balloons.charge : swans.charge) / 0.8;
       vm.position.add(fwd.clone().multiplyScalar(-0.12 * c)); vm.position.y += 0.05 * c; vm.rotateX(-0.6 * c - (recoil > 0 ? recoil * 0.3 : 0));
-    } else if (MELEE.includes(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
+    } else if (isMelee(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
       const W = WEAPONS[weapon], k = swingT > 0 ? 1 - swingT / W.swing : 0, a = Math.sin(Math.PI * k);
       vm.rotateZ(-0.25 + a * 0.9); vm.rotateX(-0.3 - a * 1.6);
     } else vm.rotateX(0.06 + (recoil > 0 ? recoil * 0.12 : 0));
@@ -1698,7 +1858,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, arrows, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -1715,6 +1875,7 @@ export function startShooter(V3, app) {
     scene.fog.near = saved.fog[0]; scene.fog.far = saved.fog[1];
     scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
+    scene.remove(arrowMesh); arrowMesh.geometry.dispose(); arrowMesh.material.dispose();
     arrowTex.dispose(); for (const sg of signs) sg.ar?.material.dispose();
     const objs = [pts, tLines, mugs, vm, flashMesh, shockRing, shockWall, ...cacheMeshes.map(c => c.m)];
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
