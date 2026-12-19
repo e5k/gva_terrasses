@@ -312,3 +312,18 @@ body.santa-on #hud3d,body.santa-on #viewtoggle,body.santa-on #fullbtn,body.santa
 /* time-travel car (timecar.js): its speed / destination / flux bar; the flux blocks glow blue */
 .santa .tchud .tcflux i{background:#6fd6ff}
 .santa .tchud .tcdest{color:#6fd6ff}
+/* the sniper of Saint-Pierre: a black scope with a thin reticle and a red dot; DESCENDRE while up the tower */
+.santa .sscope{position:absolute;inset:0;pointer-events:none;display:none;--r:min(42vh,42vw);
+  background:radial-gradient(circle at 50% 50%,transparent 0 calc(var(--r) - 2px),#000 var(--r))}
+.santa .sscope::before,.santa .sscope::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:linear-gradient(#000,#000) 50% 50%/100% 100% no-repeat}
+.santa .sscope::before{width:calc(2*var(--r));height:2px;
+  background:linear-gradient(90deg,#000 0 38%,transparent 38% 62%,#000 62%) 0 0/100% 100% no-repeat,linear-gradient(#0008,#0008)}
+.santa .sscope::after{width:2px;height:calc(2*var(--r));
+  background:linear-gradient(#000 0 38%,transparent 38% 62%,#000 62%) 0 0/100% 100% no-repeat,linear-gradient(#0008,#0008)}
+.santa .sscope i{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;background:#e0301e;box-shadow:0 0 6px #ff4a2a}
+.santa.shoot.scoped .sscope{display:block}
+.santa.shoot.scoped .scross{display:none}
+.santa .sdown{display:none;position:absolute;left:50%;bottom:104px;transform:translateX(-50%)}
+.santa.shoot.perched .sdown{display:block}
+.santa.shoot.touch .sdown{bottom:calc(104px + env(safe-area-inset-bottom));font-size:12px;padding:12px 14px}
