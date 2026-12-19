@@ -818,11 +818,25 @@ export function startShooter(V3, app) {
   const T3 = X.terraces.map((t, i) => ({ i, x: t.c[0], z: t.c[1] })).filter(t => reachAt(t.x, t.z));
   // start at the app's "Départ" pin (app.start = [lon, lat]) when it sits on a street in the city,
   // facing the longest open view; otherwise in front of Cornavin station, looking down the rue du Mont-Blanc
+  // nearestReach gives the corner of a 2 m cell that is only half open: the metre under it can be a wall, and the
+  // player would spawn inside a building and be stuck. Look round it for a spot with a whole body's room
+  function standSpot(x0, z0) {
+    const R = BODY_R + 0.15, roomy = (x, z) => {
+      if (!reachAt(x, z) || !free(x, z)) return false;
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (!free(x + Math.cos(a) * R, z + Math.sin(a) * R)) return false; }
+      return true;
+    };
+    for (let d = 0; d <= 30; d += 0.5) for (let k = 0, n = Math.max(1, Math.round(d * 8)); k < n; k++) {
+      const t = k / n * 2 * Math.PI, x = x0 + Math.cos(t) * d, z = z0 + Math.sin(t) * d;
+      if (roomy(x, z)) return [x, z];
+    }
+    return [x0, z0];
+  }
   function startSpot() {
     if (app.start) {
       const [px, pz] = X.lv95ToScene(...toLV95(...app.start));
       if (px >= 0 && pz >= -NZ && px < SX && pz < SZ) {
-        const [x, z] = nearestReach(Math.round(px), Math.round(pz));
+        const [x, z] = standSpot(...nearestReach(Math.round(px), Math.round(pz)));
         if (Math.hypot(x - px, z - pz) < 60) {
           const y = surfaceAt(x, z) + EYE; let by = 0, bd = -1;
           for (let k = 0; k < 24; k++) {
@@ -833,7 +847,7 @@ export function startShooter(V3, app) {
         }
       }
     }
-    const [x, z] = nearestReach(Math.round(sx0), Math.round(sz0)); return [x, z, START_YAW];
+    const [x, z] = standSpot(...nearestReach(Math.round(sx0), Math.round(sz0))); return [x, z, START_YAW];
   }
   function toStart() { const [x, z, a] = startSpot(); pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; }
   toStart();
