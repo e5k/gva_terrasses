@@ -36,7 +36,7 @@ export function createJetLaunch(G) {
   if (!document.getElementById("jetlaunch-css")) {
     const st = document.createElement("style"); st.id = "jetlaunch-css"; st.textContent = CSS; document.head.appendChild(st);
   }
-  const { X, V3, el, game, TOUCH, mapBase, CW, CH } = G, { THREE, camera, canvas } = X;
+  const { X, V3, el, game, TOUCH, mapBase, CW, CH } = G, NZ = G.NZ || 0, { THREE, camera, canvas } = X;
   const jet = V3.jet;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ease = k => k * k * (3 - 2 * k);
@@ -59,13 +59,13 @@ export function createJetLaunch(G) {
   el.appendChild(box);
   const cv = box.querySelector("canvas"), g = cv.getContext("2d"), info = box.querySelector(".sjinfo"), goBtn = box.querySelector("[data-j=go]");
   const places = PLACES.map(([name, lon, lat]) => { const [x, z] = toScene(lon, lat); return { name, x, z }; })
-    .filter(p => p.x > 0 && p.z > 0 && p.x < CW * 2 && p.z < CH * 2);
+    .filter(p => p.x > 0 && p.z > -NZ && p.x < CW * 2 && p.z < CH * 2 - NZ);   // the grid starts NZ m north of z = 0
   // the walkable part of the city, framed square round the reachable streets (sampled every 8 m)
   let frame = null;
   function framing() {
     if (frame) return frame;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let z = 0; z < CH * 2; z += 8) for (let x = 0; x < CW * 2; x += 8) if (G.reachAt(x, z)) {
+    for (let z = -NZ; z < CH * 2 - NZ; z += 8) for (let x = 0; x < CW * 2; x += 8) if (G.reachAt(x, z)) {
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
     }
     const side = Math.max(x1 - x0, z1 - z0) + 120, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
@@ -78,7 +78,7 @@ export function createJetLaunch(G) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = "#031f29"; g.fillRect(0, 0, s, s);
     g.imageSmoothingEnabled = true;
-    g.drawImage(mapBase, f.x / 2, f.z / 2, f.side / 2, f.side / 2, 0, 0, s, s);
+    g.drawImage(mapBase, f.x / 2, (f.z + NZ) / 2, f.side / 2, f.side / 2, 0, 0, s, s);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.font = "8px 'Press Start 2P', monospace"; g.textAlign = "center"; g.textBaseline = "bottom";
     for (const p of places) {

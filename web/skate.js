@@ -405,6 +405,7 @@ export function startSkate(o) {
     pickup, tick, choose, key, offer, ride, leave,
     blur() { K.clear(); for (const k in IN) IN[k] = false; },
     riding: () => state === "ride",
+    show(on) { pick.visible = on && state === "off"; },
     dot: () => ({ x: pkx, z: pkz, show: state === "off" }),
     debug: () => ({ state, p: p.toArray().map(x => +x.toFixed(2)), v: +v.length().toFixed(2), air, grind: !!grind, head: +head.toFixed(2), fakie, score, combo: { ...combo }, bailT }),
     setInput(k, on) { IN[k] = on; }, ollie, hold(on) { hold = on; },

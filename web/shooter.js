@@ -14,6 +14,8 @@ import { createStargaze } from "./stargaze.js";
 import { createJetLaunch } from "./jetlaunch.js";
 import { makePoliticians } from "./politicians.js";
 import { CHAIR_LEGS } from "./nations.js";
+import { startTimecar } from "./timecar.js";
+import { loadOldGeneva, makeOldGeneva } from "./oldgeneva.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -112,12 +114,16 @@ export function startShooter(V3, app) {
   if (NAT) for (const [a, b, c, d] of CHAIR_LEGS) {      // the Broken Chair: you walk under the seat, not through its legs
     const [x, z] = NAT.chair; fill([[x + a, z + b, x + c, z + b, x + c, z + d, x + a, z + d]], b < 0 ? 12 : 6);
   }
-  const code = (x, z) => (x < 0 || z < -NZ || x >= SX || z >= SZ) ? 255 : occ[((z + NZ) | 0) * SX + (x | 0)];
+  // the time-travel car (timecar.js) swaps in the walk grid of Geneva in 1840 (oldgeneva.js): OCC / BRS. Today's grid
+  // starts NZ rows north of the model (Place des Nations strip); the 1840 grid starts at z = 0
+  let OCC = occ, BRS = BR;
+  const code = (x, z) => OCC === occ ? ((x < 0 || z < -NZ || x >= SX || z >= SZ) ? 255 : occ[((z + NZ) | 0) * SX + (x | 0)])
+    : (x < 0 || z < 0 || x >= SX || z >= SZ) ? 255 : OCC[(z | 0) * SX + (x | 0)];
   const walk = c => c === 0 || (c > 180 && c < 255);
   const free = (x, z) => walk(code(x, z));
   function surfaceAt(x, z) {
     const c = code(x, z), g = groundAt(x, z);
-    return c > 180 && c < 255 ? Math.max(g, BR[c - 181][1]) : g;
+    return c > 180 && c < 255 ? Math.max(g, BRS[c - 181][1]) : g;
   }
   // blocked by a wall or the ground at height y?
   function solid(x, z, y) {
@@ -703,6 +709,7 @@ export function startShooter(V3, app) {
     else if (b.dataset.a === "quit") stop();
     else if (b.dataset.a === "nazi") naziOff("top");
     else if (b.dataset.a.startsWith("sk:")) skate?.choose(b.dataset.a.slice(3));
+    else if (b.dataset.a.startsWith("tc:")) car?.choose(b.dataset.a.slice(3));
   });
   let toastT = 0;
   function banner(big, small = "", ms = 2200, cls = "") {
@@ -743,6 +750,7 @@ export function startShooter(V3, app) {
 
   // minimap: the walkable grid painted once (2 m a pixel), drawn rotated round you a few times a second
   const mapBase = document.createElement("canvas"); mapBase.width = CW; mapBase.height = CH;
+  let mapNow = mapBase;
   {
     const g = mapBase.getContext("2d"), img = g.createImageData(CW, CH), d = img.data;
     for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
@@ -758,16 +766,18 @@ export function startShooter(V3, app) {
     g.save(); g.fillStyle = "#031f29"; g.fillRect(0, 0, s, s);
     g.translate(s / 2, s / 2); g.rotate(-yaw); g.scale(k, k);
     g.imageSmoothingEnabled = false;
-    g.drawImage(mapBase, -pl.x / 2, -(pl.z + NZ) / 2);
+    g.drawImage(mapNow, -pl.x / 2, -(pl.z + (mapNow === mapBase ? NZ : 0)) / 2);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.fillRect((x - pl.x) / 2 - r, (z - pl.z) / 2 - r, 2 * r, 2 * r); };
     for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
     for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
-    swans.dots(dot); balloons?.dots(dot);
-    pols.dots(dot);
+    if (!past) { swans.dots(dot); balloons?.dots(dot); pols.dots(dot); JL.mapDot(dot); }
     SG.mapDot(dot);
-    JL.mapDot(dot);
+    if (car) {                          // the car: always on the map, pinned to its edge when far
+      const c = car.dot(), dx = c.x - pl.x, dz = c.z - pl.z, L = Math.hypot(dx, dz), k = L > 180 ? 180 / L : 1;
+      dot(pl.x + dx * k, pl.z + dz * k, "#c3c8cb", 4);
+    }
     g.restore();
     g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
   }
@@ -829,11 +839,11 @@ export function startShooter(V3, app) {
     } });
 
   // the Jet d'eau (jetlaunch.js): climb onto it, pick a street on the map and it throws you there
-  const JL = createJetLaunch({ X, V3, el, TOUCH, mapBase, CW, CH, EYE, nearestReach, reachAt, surfaceAt, groundAt, banner, tone, noise, flash, emit,
+  const JL = createJetLaunch({ X, V3, el, TOUCH, mapBase, CW, CH, NZ, EYE, nearestReach, reachAt, surfaceAt, groundAt, banner, tone, noise, flash, emit,
     game: {
       pl, get mode() { return mode; }, set mode(v) { mode = v; last = 0; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
       get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; },
-      busy: () => swans.active, score(n) { score += n; hud(); },
+      busy: () => swans.active || balloons?.active || past, score(n) { score += n; hud(); },
       hands(on) { vm.visible = on; flashMesh.visible = false; },
       fade(dt) { if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); } },
       frame(dt) { stepParticles(dt); stepTracers(dt); if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); } },
@@ -865,6 +875,40 @@ export function startShooter(V3, app) {
   // Place des Nations (politicians.js): delegates strolling round the Broken Chair, immune to bullets, not to slaps
   const pols = makePoliticians({ THREE, scene, vox, toon, rnd, clamp, pl, NAT, free, surfaceAt, emit, noise, tone, pop, banner,
     touch: TOUCH, audioIO: () => audio() && { ac, master }, yaw: () => yaw, mode: () => mode, addScore: n => { score += n; hud(); } });
+
+  // the time-travel car (timecar.js) on the Plaine de Plainpalais, and Geneva in 1840 (oldgeneva.js)
+  let past = false, OG = null, oldData = null;
+  if (X.lite && X.setEra) loadOldGeneva().then(d => { oldData = d; }).catch(e => console.warn("old Geneva:", e));
+  function placeFree(x, z, a) {          // nearest walkable metre (either era)
+    for (let d = 0; d < 40; d++) for (let k = 0; k < Math.max(1, d * 8); k++) {
+      const t = k / Math.max(1, d * 8) * 2 * Math.PI, px = x + Math.cos(t) * d, pz = z + Math.sin(t) * d;
+      if (free(px, pz) && free(px + 0.4, pz) && free(px - 0.4, pz) && free(px, pz + 0.4) && free(px, pz - 0.4)) { pl.x = px; pl.z = pz; pl.y = surfaceAt(px, pz) + EYE; yaw = a; pitch = 0; return; }
+    }
+    pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0;
+  }
+  function timeJump() {
+    if (!oldData) return;
+    past = !past;
+    if (past) {
+      OG ??= makeOldGeneva({ X, THREE, scene, D: oldData, SX, SZ });
+      OG.enter(); OCC = OG.occ; BRS = OG.BR; mapNow = OG.mapBase;
+      enemies.length = 0; tracers.length = 0;
+    } else { OG.leave(); OCC = occ; BRS = BR; mapNow = mapBase; }
+    signGroup.visible = !past; mugs.count = 0;
+    for (const c of cacheMeshes) c.m.visible = !past && !c.taken;
+    skate?.show?.(!past);
+  }
+  const car = X.lite && X.setEra ? startTimecar({ X, THREE, scene, camera, controls, vox, toon, PAL, emit, burst, flash, TOUCH, el,
+    snd: { audio, noise, tone, noiseSrc, master: () => master },
+    card, banner, pop, hideCard: () => { q(".scard").hidden = true; },
+    keys: { has: c => KEYS.has(c) }, free, surfaceAt, year: 1840, past: () => past, jump: timeJump, shake: k => { pl.shake = Math.max(pl.shake, k); },
+    setMode: m => { mode = m; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
+    unlock: () => { menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300); },
+    resume: () => { q(".scard").hidden = true; mode = "play"; last = 0; hud(); if (!TOUCH) canvas.requestPointerLock?.(); },
+    hands: on => { vm.visible = on; },
+    sync: (x, z, y, a) => { pl.x = x; pl.z = z; yaw = a; },
+    place: (x, z, a) => placeFree(x, z, a),
+  }) : null;
 
   function hud() {
     const pad = n => String(n * 100).padStart(6, "0");
@@ -1317,6 +1361,7 @@ export function startShooter(V3, app) {
   const onKey = e => {
     const down = e.type === "keydown";
     if (skate && mode.startsWith("skate")) { skate.key(e); return; }
+    if (car && (mode === "drive" || mode === "carpick")) { car.key(e); if (mode === "drive" && /^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); } return; }
     if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); else if (mode === "menu") closeMenu(); } e.preventDefault(); return; }
     if (e.code === "KeyP" && down) { perfOn = !perfOn; perf.hidden = !perfOn; return; }
     if (e.code === "Space" || e.code === "Enter") {
@@ -1329,7 +1374,7 @@ export function startShooter(V3, app) {
     KEYS.run = e.shiftKey;
     if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
   };
-  const onBlur = () => { KEYS.clear(); firing = false; skate?.blur(); if (mode === "play") pause(); };
+  const onBlur = () => { KEYS.clear(); firing = false; skate?.blur(); car?.blur(); if (mode === "play") pause(); };
   canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerdown", onDown);
   addEventListener("pointerup", onUp); canvas.addEventListener("wheel", onWheel, { passive: true });
   document.addEventListener("pointerlockchange", onLock);
@@ -1507,6 +1552,12 @@ export function startShooter(V3, app) {
       if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
       return;
     }
+    if (mode === "drive") {             // at the wheel of the time-travel car: timecar.js has the camera; the villains wait
+      car.tick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); updateSigns(dt); turnArrows();
+      if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
+      if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
+      return;
+    }
     if (SG.tick(dt, now)) return;        // sitting on the blanket: the stargazing view owns the camera
     if (JL.tick(dt, now)) return;        // on the Jet d'eau: the launch map or the flight owns the camera
     const live = mode === "play" ? dt : 0;
@@ -1547,7 +1598,7 @@ export function startShooter(V3, app) {
       const lvl = 1 + Math.floor(kills / 8);
       if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? "LE CHEF ROMPT LES RANGS!" : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
       const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45));
-      if (!swans.active && !balloons?.active && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
+      if (!swans.active && !balloons?.active && !past && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
     for (const e of [...enemies]) {
@@ -1562,9 +1613,12 @@ export function startShooter(V3, app) {
       } else e.bestT = 0;
     }
     placeEnemies(now);
-    swans.update(live, now); balloons?.update(live, now);
-    pols.update(live, now);
-    pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); updateSigns(dt); turnArrows();
+    if (!past) { swans.update(live, now); balloons?.update(live, now); pols.update(live, now); pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
+    else if (live && pl.hp < 100 && OG.fountain(pl.x, pl.z, now)) {      // 1840: the fountains heal
+      pl.hp = Math.min(100, pl.hp + 25); sfx.gulp(); flash(PAL.teal, 0.3); banner("SANTE!", "+25 · L'EAU DE LA FONTAINE", 1500); hud();
+    }
+    car?.pickup(dt, now, pl, mode === "play");
+    updateSigns(dt); turnArrows();
     stepParticles(dt); stepTracers(dt);
     // weapon in hand: bob, recoil, kick
     recoil = Math.max(0, recoil - dt * 6) * (recoil < 0 ? 0 : 1) + (recoil < 0 ? Math.min(0, recoil + dt * 3) : 0);
@@ -1590,13 +1644,13 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, groundAt, surfaceAt, pols: pols.debug };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, groundAt, surfaceAt, pols: pols.debug };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
   function stop() {
     if (stopped) return; stopped = true;
-    SG.dispose(); JL.dispose();
+    SG.dispose(); JL.dispose(); car?.dispose(); OG?.dispose();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerdown", onDown);
     removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);
