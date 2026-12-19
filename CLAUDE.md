@@ -210,3 +210,19 @@ writes web/data/3dlite/decks.json: SITG cadastral hard surfaces / sand, landing 
 ≥ 30 % over 4 m water cells, as flat slabs at the 30th percentile of the 1 m DSM (clamped 372.9–375 m). view3d.js draws them
 with the bridges (paving colour) and exposes `gameCtx().decks`; shooter.js fills them into the walk grid before the
 buildings (cabins stay solid), one bridge code per 0.25 m height. Rerun after a rebuild of the 3D data.
+
+## Place des Nations + politicians (2026-12-19, branch nations-politicians)
+The lite model stops at N 1'119'750, ~40 m short of the Place des Nations. `tools/nations.py` (numpy, shapely, rasterio;
+fetches swissALTI3D + swissSURFACE3D COGs from data.geo.admin.ch and SITG buildings/trees, touches nothing in data/raw)
+writes web/data/3dlite/nations.json: a strip of the same 4 m ground grid at rows -60..-1 (scene z < 0), columns c0..c0+w,
+E 2'499'558-2'499'898, plus its buildings, inventory trees, the Broken Chair spot (seat centre E 2'499'714.5 N 1'119'872,
+from SWISSIMAGE 2020: the 2025 DSM doesn't show it) and a rough outline of the coloured paving.
+- view3d.js: `hAt` reads the strip for r < 0 (so groundAt is seamless), blocks/trees are appended to BL/TR, the strip ground
+  is one fixed tile (with a 15 m skirt), the apron's inner rim is sunk under it, `web/nations.js` draws the chair (12 m,
+  front-left leg broken, back to the Palais) and the pastel paving. gameCtx exposes `nations`.
+- shooter.js: the walk grid now starts NZ = rows*R m further north: fine row = z + NZ, coarse row = (z + NZ) >> 1 (every
+  `>> 1` / `* 2 + 1` on z carries the offset). The chair's three standing legs are solid; you walk under the seat.
+- `web/politicians.js`: 8 fictional delegates (6 on touch), men and women, Black, white and Asian, roam 38 m round the
+  chair; every 7-20 s one farts (synth reed + green puff), turns into the cloud, sniffs and goes "mmmh-AAAH" (formant
+  voice). Bullets bounce off ("IMMUNITE DIPLOMATIQUE!", the shot stops there); firing within 1.9 m in front of one is a
+  slap (open-hand viewmodel, +100, head spin, outraged line, walks off in a huff). Debug: `__shoot.pols`.

@@ -11,6 +11,7 @@ import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
 import { buildCathedral, isCathedral } from "./cathedral.js";
 import { buildSkatepark } from "./skatepark.js";
+import { buildChair, groundMesh, plazaMesh } from "./nations.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -86,7 +87,13 @@ export async function create(container, opts) {
   const DK = LITE ? await get("decks.json", "json").catch(() => []) : [], BRd = LITE ? BR.concat(DK) : BR;
   const Z = new Uint16Array(dsmBuf), CL = new Uint8Array(clsBuf), W = meta.w, H = meta.h, sc = meta.scale;
   const R = meta.res || 1;                 // metres per grid cell (1 m LiDAR surface, 4 m smooth ground in lite)
-  const hAt = (c, r) => Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
+  // Place des Nations (tools/nations.py): a strip of ground rows north of the model (r < 0), with its buildings and
+  // trees added to the model's own lists
+  const NAT = LITE ? await get("nations.json", "json").catch(() => null) : null;
+  if (NAT) { BL.push(...NAT.blocks); TR.push(...NAT.forest); }
+  const inNat = (c, r) => NAT && r < 0 && r >= -NAT.rows && c >= NAT.c0 && c < NAT.c0 + NAT.w;
+  const hAt = (c, r) => inNat(c, r) ? NAT.ground[(r + NAT.rows) * NAT.w + c - NAT.c0] / 100
+    : Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
   const scenePos = (lon, lat) => { const [e, n] = toLV95(lon, lat); return [e - meta.x0, meta.y0 - n]; };
   const groundAt0 = LITE ? (x, z) => {    // bilinear on the smooth ground grid
     const fx = x / R - 0.5, fz = z / R - 0.5, c = Math.floor(fx), r = Math.floor(fz), u = fx - c, v = fz - r;
@@ -217,7 +224,8 @@ export async function create(container, opts) {
     const n = rim.length, pos = new Float32Array(n * 6), idx = [];
     rim.forEach((p, i) => {
       const [ox, oz] = out(p);
-      pos.set([p[0], rimH[i] - 0.3, p[1], ox, GL, oz], i * 6);
+      const under = NAT && p[1] === Z0 && p[0] > (NAT.c0 - 1) * R && p[0] < (NAT.c0 + NAT.w + 1) * R;   // below the strip
+      pos.set([p[0], rimH[i] - (under ? 12 : 0.3), p[1], ox, GL, oz], i * 6);
       const j = (i + 1) % n;
       idx.push(2 * i, 2 * i + 1, 2 * j, 2 * j, 2 * i + 1, 2 * j + 1);
     });
@@ -266,12 +274,18 @@ export async function create(container, opts) {
     tiles.push({ tc, tr, cx: (tc + 0.5) * TILE * R, cz: (tr + 0.5) * TILE * R, lod: 0, geoms: {}, m });
     scene.add(m);
   }
+  if (NAT) {                               // the Place des Nations strip: one mesh, always at full detail
+    const m = new THREE.Mesh(groundMesh(NAT, hAt, R, CLS[0]), mat.clone()); m.material.side = THREE.DoubleSide;
+    m.castShadow = m.receiveShadow = true; scene.add(m);
+    tiles.push({ tc: -1, tr: -1, cx: (NAT.c0 + NAT.w / 2) * R, cz: -NAT.rows * R / 2, lod: 1, geoms: {}, m, fixed: true });
+  }
   let lodQueue = [];
   function updateLOD() {
     const t = controls.target, d = camera.position.distanceTo(t);
     const near = Math.max(350, d * 0.9), mid = near * 2.2;
     lodQueue = [];
     for (const x of tiles) {
+      if (x.fixed) continue;
       const dist = Math.hypot(x.cx - t.x, x.cz - t.z);
       const want = LITE ? (dist < (game ? 450 : mid) ? 1 : 2) : dist < near ? 1 : dist < mid ? 2 : 4;
       if (want !== x.lod) lodQueue.push([dist, x, want]);
@@ -344,6 +358,18 @@ export async function create(container, opts) {
       const eg = new LineSegmentsGeometry(); eg.setPositions(cat.edges);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
       lite.cathedral = { m, e };
+    }
+    if (NAT) {                             // the Broken Chair and the coloured paving of the Place des Nations
+      const ch = buildChair(NAT.chair);
+      const m = new THREE.Mesh(ch.geometry, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
+      const eg = new LineSegmentsGeometry(); eg.setPositions(ch.edges);
+      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+      const pz = new THREE.Mesh(plazaMesh(NAT.plaza, groundAt), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+      pz.receiveShadow = true; scene.add(pz);
+      lite.chair = { m, e };
     }
     if (park) {                            // skatepark: same toon concrete as the ground
       const m = park.group.children[0]; m.material.dispose();
@@ -949,7 +975,7 @@ export async function create(container, opts) {
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
       // street shooter (shooter.js): raw building / bridge outlines, terraces, the class grid, and the camera clip
       // planes (first person needs a near plane in centimetres; the ink pass reads the same near/far)
-      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park,
+      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park, nations: NAT,
       clip(near, far) {
         camera.near = near; camera.far = far; camera.updateProjectionMatrix();
         inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);
