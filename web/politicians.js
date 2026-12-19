@@ -292,7 +292,12 @@ export function makePoliticians(G) {
 
   return {
     update, trySlap, shotAt,
-    dots(dot) { for (const p of pols) dot(p.x, p.z, "#c9a0dc", 2.5); },
+    // the chair on the minimap; further than the map shows (~200 m), it waits on the map's rim in its direction
+    dots(dot) {
+      for (const p of pols) if (Math.hypot(p.x - pl.x, p.z - pl.z) < 190) dot(p.x, p.z, "#c9a0dc", 2.5);
+      const dx = cx - pl.x, dz = cz - pl.z, d = Math.hypot(dx, dz), k = d > 180 ? 180 / d : 1;
+      dot(pl.x + dx * k, pl.z + dz * k, "#e0b0ff", d > 180 ? 4 : 5);
+    },
     reset() { greeted = false; slaps = 0; },
     debug: { pols, chair: [cx, cz], fart: p => { p.fartT = 0; }, slap: trySlap },
     dispose() { for (const p of pols) scene.remove(p.root); for (const g of geos) g.dispose(); },
