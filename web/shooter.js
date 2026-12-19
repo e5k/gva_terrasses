@@ -16,6 +16,7 @@ const START_YAW = 2.55;                             // looking down the rue du M
 const CACHES = [                                     // LV95 address points (SITG atlas culturel)
   { id: "amp", at: [2499490, 1117785], name: "AMPLI-CANON", where: "L'USINE" },
   { id: "jet", at: [2499913, 1118648], name: "JET D'EAU", where: "L'ECURIE" },
+  { id: "guitar", at: [2499712.65, 1118098.15], name: "LES PAUL", where: "LEAD MUSIC" },   // rue Albert-Richard 2 (SITG CAD_ADRESSE)
 ];
 // four melee weapons, hidden each game in four of these spots, drawn at random
 const SPOTS = [
@@ -26,7 +27,7 @@ const SPOTS = [
   { where: "LES PAQUIS", ll: [6.14805, 46.21055] },
 ];
 const MELEE = ["hammer", "bat", "saw", "katana"];
-const ORDER = ["pistol", "amp", "jet", ...MELEE];
+const ORDER = ["pistol", "amp", "jet", ...MELEE, "guitar"];
 const EYE = 1.65, BODY_R = 0.4, WALK = 6, RUN = 11;  // m, m/s
 const FOG = [260, 1400];
 const BEST_KEY = "shoot-best", MUTE_KEY = "santa-mute";
@@ -47,6 +48,8 @@ const WEAPONS = {
   bat:    { name: "BATTE", reach: 2.7, dmg: 2, swing: 0.45, kb: 16 },
   saw:    { name: "TRONCONNEUSE", reach: 2.4, dps: 6, max: 100, use: 12, refill: 5 },
   katana: { name: "KATANA", reach: 3.0, dmg: 4, swing: 0.38, kb: 6, multi: true },
+  // the Les Paul from Lead Music: one massive power chord, a shockwave that floors every villain within radius m
+  guitar: { name: "LES PAUL", max: 100, refill: 100 / 15, radius: 55, speed: 60 },   // charge %, %/s, m, m/s
 };
 
 export function startShooter(V3, app) {
@@ -317,9 +320,29 @@ export function startShooter(V3, app) {
     [-0.12, 0.46, -0.03, 0.12, 0.5, 0.03, COL.gunL]];
   const jetModel = [[-0.12, 0, -0.32, 0.12, 0.26, 0.2, COL.teal], [-0.125, 0.1, -0.325, 0.125, 0.14, 0.205, COL.cream],
     [-0.035, 0.09, 0.2, 0.035, 0.16, 0.6, COL.steel], [-0.05, 0.08, 0.56, 0.05, 0.17, 0.62, COL.gunL], [-0.04, 0.26, -0.1, 0.04, 0.34, 0.02, COL.gun]];
+  // a single-cut sunburst Les Paul, half size, standing on its bottom edge, front facing +z
+  const LP = { dark: 0x4a140c, burst: 0xb2441c, honey: 0xe8a030, neck: 0x3a2414, board: 0x1f1410, gold: 0xd8b040 };
+  const lesPaul = [
+    [-0.06, 0, -0.022, 0.06, 0.02, 0.022, LP.dark], [-0.085, 0.02, -0.022, 0.085, 0.12, 0.022, LP.dark],   // lower bout
+    [-0.07, 0.12, -0.022, 0.07, 0.15, 0.022, LP.dark], [-0.078, 0.15, -0.022, 0.03, 0.205, 0.022, LP.dark], // waist, upper bout
+    [0.03, 0.15, -0.022, 0.058, 0.185, 0.022, LP.dark], [-0.055, 0.205, -0.022, 0.01, 0.222, 0.022, LP.dark], // horn, shoulder
+    [-0.07, 0.03, 0.022, 0.07, 0.11, 0.024, LP.burst], [-0.058, 0.11, 0.022, 0.055, 0.15, 0.024, LP.burst],  // the burst
+    [-0.064, 0.15, 0.022, 0.02, 0.198, 0.024, LP.burst],
+    [-0.05, 0.045, 0.024, 0.05, 0.1, 0.026, LP.honey], [-0.04, 0.1, 0.024, 0.035, 0.17, 0.026, LP.honey],    // honey centre
+    [0.006, 0.1, 0.026, 0.05, 0.155, 0.028, COL.cream],                                                      // pickguard
+    [-0.03, 0.06, 0.026, 0.03, 0.08, 0.034, COL.black], [-0.03, 0.12, 0.026, 0.03, 0.14, 0.034, COL.black],  // humbuckers
+    [-0.034, 0.04, 0.026, 0.034, 0.048, 0.034, COL.silver], [-0.03, 0.09, 0.026, 0.03, 0.098, 0.034, COL.silver],
+    ...[[-0.072, 0.03], [-0.072, 0.065], [-0.05, 0.02], [-0.05, 0.055]].map(([x, y]) => [x, y, 0.024, x + 0.014, y + 0.014, 0.034, LP.gold]),
+    [-0.016, 0.2, -0.012, 0.016, 0.46, 0.016, LP.neck], [-0.017, 0.2, 0.016, 0.017, 0.45, 0.021, LP.board],   // neck, fretboard
+    ...[0.25, 0.3, 0.34, 0.38, 0.41].map(y => [-0.004, y, 0.021, 0.004, y + 0.008, 0.023, COL.cream]),        // inlays
+    [-0.03, 0.46, -0.012, 0.03, 0.535, 0.012, COL.black], [-0.016, 0.47, 0.012, 0.016, 0.5, 0.014, LP.gold], // headstock + logo
+    ...[0.475, 0.5, 0.525].flatMap(y => [[-0.042, y - 0.004, -0.004, -0.03, y + 0.004, 0.004, COL.silver], [0.03, y - 0.004, -0.004, 0.042, y + 0.004, 0.004, COL.silver]]),
+    ...[-0.012, 0, 0.012].map(x => [x - 0.0015, 0.04, 0.034, x + 0.0015, 0.46, 0.036, COL.silver]),           // strings
+  ];
+  const cacheModel = { amp: ampModel, jet: jetModel, guitar: lesPaul };
   const cacheMeshes = CACHES.map(c => {
     const [x0, z0] = X.lv95ToScene(...c.at), [x, z] = nearestReach(Math.round(x0), Math.round(z0));
-    const m = new THREE.Mesh(vox(c.id === "amp" ? ampModel : jetModel), toon({ emissive: 0x6a6a6a }));
+    const m = new THREE.Mesh(vox(cacheModel[c.id]), toon({ emissive: 0x6a6a6a }));
     m.scale.setScalar(2); m.position.set(x, groundAt(x, z) + 0.6, z); m.castShadow = true;
     scene.add(m); return { ...c, m, x, z };
   });
@@ -353,11 +376,20 @@ export function startShooter(V3, app) {
     katana: vox([[-0.016, -0.12, -0.016, 0.016, 0.06, 0.016, COL.black], [-0.04, 0.06, -0.04, 0.04, 0.075, 0.04, COL.amber],
       [-0.008, 0.075, -0.02, 0.008, 0.62, 0.016, COL.silver], [-0.008, 0.6, -0.02, 0.008, 0.66, 0.0, COL.silver],
       [-0.035, -0.17, -0.035, 0.035, -0.07, 0.035, COL.skin]]),
+    // slung low across you: body bottom right, neck up to the left and away, a fretting hand on the neck
+    guitar: vox([...lesPaul, [0.03, 0.06, 0.036, 0.075, 0.1, 0.07, COL.skin], [-0.025, 0.36, -0.02, 0.025, 0.4, 0.03, COL.skin]])
+      .translate(0, -0.11, 0).scale(0.6, 0.6, 0.6).rotateX(-0.75).rotateZ(0.95).translate(0.01, -0.045, 0.0),
   };
   const vmMat = toon({ emissive: 0x555555 });
   const vm = new THREE.Mesh(VM.pistol, vmMat); vm.renderOrder = 9; scene.add(vm);
   const flashMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
   flashMesh.visible = false; scene.add(flashMesh); mats.push(flashMesh.material);
+  // the power chord's shockwave: a bright ring on the ground and a see-through wall of sound, growing out from you
+  const waveMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const shockRing = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 96).rotateX(-Math.PI / 2), waveMat(PAL.amber));
+  const shockWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96, 1, true).translate(0, 0.5, 0), waveMat(PAL.cream));
+  for (const o of [shockRing, shockWall]) { o.visible = false; o.frustumCulled = false; o.renderOrder = 8; scene.add(o); mats.push(o.material); }
+  let shock = null;                    // { x, y, z, r, queue: villains still to reach, n: floored so far }
 
   // ================================================================ particles: square points = little cubes
   const NP = 2500, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), P = [];
@@ -523,6 +555,26 @@ export function startShooter(V3, app) {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
     g.connect(fuzz);
     for (const f of [82.4, 123.5, 164.8]) { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = rnd(-8, 8); o.connect(g); o.start(t); o.stop(t + 1.15); }
+  }
+  function bigChord() {                // the Les Paul: an E5 with the octave, cranked, a long ring and a little whammy dive
+    if (!audio()) return;
+    const t = ac.currentTime, sh = ac.createWaveShaper(), n = 2048, cv = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i / n * 2 - 1; cv[i] = Math.tanh(14 * x) * 0.9; }
+    sh.curve = cv; sh.oversample = "2x";
+    const lp = ac.createBiquadFilter(), g = ac.createGain(), out = ac.createGain();
+    lp.type = "lowpass"; lp.frequency.setValueAtTime(4200, t); lp.frequency.exponentialRampToValueAtTime(1400, t + 3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.008);
+    out.gain.setValueAtTime(0.5, t); out.gain.setValueAtTime(0.5, t + 2.2); out.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+    g.connect(sh).connect(lp).connect(out).connect(master);
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(14, t + 1.2); lfo.connect(lg);
+    for (const f of [82.4, 123.5, 164.8, 82.4]) {
+      const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.setValueAtTime(f, t);
+      o.frequency.setValueAtTime(f, t + 2.3); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 3.4);
+      o.detune.value = rnd(-10, 10); lg.connect(o.detune); o.connect(g); o.start(t); o.stop(t + 3.5);
+    }
+    lfo.start(t); lfo.stop(t + 3.5);
+    tone(55, 0.5, 0.5, "sine", 0, 0, 30);              // the stage kick under it
+    noise(1.8, 9000, 3000, 0.4, 0.35, "highpass");     // and a crash
   }
   let hose = null;
   function hoseOn(on) {                // looping hiss while the Jet d'eau runs
@@ -699,7 +751,7 @@ export function startShooter(V3, app) {
   const pl = { x: sx0, z: sz0, y: 0, hp: 100, bob: 0, shake: 0, moving: 0 };
   let playT = 0, score = 0, kills = 0, wave = 0, toSpawn = 0, spawnT = 0, restT = 0, flashA = 0, last = 0;
   let weapon = "pistol", coolT = 0, recoil = 0, firing = false;
-  const have = Object.fromEntries(ORDER.map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0 };
+  const have = Object.fromEntries(ORDER.map(w => [w, w === "pistol"])), ammo = { amp: 0, jet: 0, saw: 0, guitar: 0 };
   let swingT = 0, swingHit = false, awarded = false;
   const enemies = [];
   const mugCool = new Map(); let shownMugs = [], mugT = 0, flowT = 0, mapT = 0;
@@ -770,7 +822,7 @@ export function startShooter(V3, app) {
     q(".hp").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < n));
     q(".shealth").classList.toggle("low", pl.hp <= 30);
     q(".sname").textContent = swans?.active ? `GALETS · CYGNES ${swans.wave}/3` : WEAPONS[weapon].name;
-    q(".sammo").textContent = swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" ? `${Math.round(ammo[weapon])}%` : "∞";
+    q(".sammo").textContent = swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" || weapon === "guitar" ? `${Math.floor(ammo[weapon])}%` : "∞";
     q(".sslots").querySelectorAll("i").forEach(d => { d.classList.toggle("have", have[d.dataset.w]); d.classList.toggle("on", d.dataset.w === weapon); });
   }
 
@@ -1013,6 +1065,15 @@ export function startShooter(V3, app) {
         damage(e, 3, dx / d * 14, dz / d * 14, 1.4);
       }
       alertNear(120); hud();
+    } else if (weapon === "guitar") {
+      if (coolT > 0 || !firing) return;
+      if (ammo.guitar < WEAPONS.guitar.max) { coolT = 0.3; sfx.empty(); pop(`CHARGE ${Math.floor(ammo.guitar)}%`, "small"); return; }
+      ammo.guitar = 0; coolT = 1.2; recoil = 2.2; pl.shake = 0.7; bigChord(); flash(PAL.cream, 0.35);
+      const R = WEAPONS.guitar.radius, y = surfaceAt(pl.x, pl.z);
+      const queue = enemies.map(e => ({ e, d: Math.hypot(e.x - pl.x, e.z - pl.z) })).filter(o => o.d <= R).sort((a, b) => a.d - b.d);
+      shock = { x: pl.x, y, z: pl.z, r: 0.5, queue, n: 0 };
+      banner("POWER CHORD!", queue.length ? `${queue.length} NAZI${queue.length > 1 ? "S" : ""} DANS LE RAYON` : "MI LA RE... ET PERSONNE", 1800, "boom");
+      hud();
     } else if (weapon === "saw") {
       const on = firing && ammo.saw > 0;
       sawOn(on);
@@ -1058,6 +1119,30 @@ export function startShooter(V3, app) {
         for (let k = 0; k < 12; k++) { const [a, b, c] = sph(); emit(e.x, e.y + 1.2, e.z, a * 3, Math.abs(b) * 3, c * 3, k % 2 ? PAL.cream : COL.red, 0.5); }
       }
       if (hit.length) { sfx.thud(); pl.shake = 0.08; }
+    }
+  }
+  function shockStep(dt) {             // the wave grows at `speed` m/s; each villain it reaches is blown off his feet
+    if (!shock) return;
+    const G = WEAPONS.guitar, s = shock; s.r += G.speed * dt;
+    const k = s.r / G.radius, fade = Math.max(0, 1 - k);
+    shockRing.visible = shockWall.visible = true;
+    shockRing.position.set(s.x, s.y + 0.15, s.z); shockRing.scale.set(s.r, 1, s.r); shockRing.material.opacity = 0.9 * fade;
+    shockWall.position.set(s.x, s.y, s.z); shockWall.scale.set(s.r, 2 + 4 * fade, s.r); shockWall.material.opacity = 0.28 * fade;
+    for (let j = 0; j < 14; j++) {     // cubes kicked up along the front
+      const a = rnd(0, Math.PI * 2), px = s.x + Math.sin(a) * s.r, pz = s.z - Math.cos(a) * s.r;
+      emit(px, surfaceAt(px, pz) + 0.2, pz, Math.sin(a) * 6, rnd(2, 6), -Math.cos(a) * 6, j % 3 ? PAL.amber : PAL.cream, rnd(0.3, 0.6));
+    }
+    while (s.queue.length && s.queue[0].d <= s.r) {
+      const { e, d } = s.queue.shift();
+      if (!enemies.includes(e)) continue;
+      const ux = (e.x - s.x) / (d || 1), uz = (e.z - s.z) / (d || 1);
+      for (let j = 0; j < 30; j++) emit(e.x, e.y + rnd(0.3, 1.8), e.z, ux * rnd(8, 16) + rnd(-2, 2), rnd(4, 10), uz * rnd(8, 16) + rnd(-2, 2), j % 2 ? PAL.amber : COL.red, rnd(0.8, 1.4));
+      damage(e, e.hp, ux * 30, uz * 30, 2); s.n++;
+    }
+    if (s.r >= G.radius) {
+      shockRing.visible = shockWall.visible = false;
+      if (s.n > 1) pop(`${s.n} D'UN SEUL ACCORD!`, "big");
+      shock = null;
     }
   }
   function alertNear(r) { for (const e of enemies) if (Math.hypot(e.x - pl.x, e.z - pl.z) < r) { e.seeT = 0; e.patrol = 0; } }
@@ -1183,7 +1268,7 @@ export function startShooter(V3, app) {
       if (!down && mode === "play") firing = false;
       e.preventDefault(); return;
     }
-    if (down && /^Digit[1-7]$/.test(e.code)) { if (mode === "menu") { pickWeapon(ORDER[+e.code.slice(5) - 1]); } else setWeapon(ORDER[+e.code.slice(5) - 1]); return; }
+    if (down && /^Digit[1-8]$/.test(e.code)) { if (mode === "menu") { pickWeapon(ORDER[+e.code.slice(5) - 1]); } else setWeapon(ORDER[+e.code.slice(5) - 1]); return; }
     if (down && (e.code === "Tab" || e.code === "KeyQ")) { e.preventDefault(); if (mode === "play") openMenu(); else if (mode === "menu") closeMenu(); return; }
     KEYS.run = e.shiftKey;
     if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
@@ -1199,8 +1284,8 @@ export function startShooter(V3, app) {
     mode = "intro";
     card(`<h3 class="sjump">SHOOT THE NAZI!</h3><canvas class="sface" width="376" height="134"></canvas>
       <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
-        : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-7 OU TAB: ARMES"}<br>
-      BIERES AUX TERRASSES = SANTE · SIX ARMES CACHEES EN VILLE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
+        : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-8 OU TAB: ARMES"}<br>
+      BIERES AUX TERRASSES = SANTE · SEPT ARMES CACHEES EN VILLE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
         ? "<br><span class=\"sfs\">PLEIN ECRAN: PARTAGE > SUR L'ECRAN D'ACCUEIL</span>" : ""}</p>
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
@@ -1275,7 +1360,7 @@ export function startShooter(V3, app) {
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
     }
     swans.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
-    score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = 0; swingT = 0;
+    score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
     if (!TOUCH) canvas.requestPointerLock?.();
@@ -1376,6 +1461,8 @@ export function startShooter(V3, app) {
       if (have.amp) ammo.amp = Math.min(WEAPONS.amp.max, ammo.amp + live / WEAPONS.amp.regen);
       if (have.jet && !(weapon === "jet" && firing)) ammo.jet = Math.min(WEAPONS.jet.max, ammo.jet + WEAPONS.jet.refill * live);
       if (have.saw && !(weapon === "saw" && firing)) ammo.saw = Math.min(WEAPONS.saw.max, ammo.saw + WEAPONS.saw.refill * live);
+      if (have.guitar) ammo.guitar = Math.min(WEAPONS.guitar.max, ammo.guitar + WEAPONS.guitar.refill * live);
+      shockStep(live);
       swingStep(live);
       if (Math.floor(now / 250) !== Math.floor((now - raw * 1000) / 250) && weapon !== "pistol") hud();
     }
@@ -1440,7 +1527,7 @@ export function startShooter(V3, app) {
   }
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
-  if (/[?&]debug\b/.test(location.search)) window.__shoot = { tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
+  if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
     setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, skate, groundAt, surfaceAt };
 
   // ---------------------------------------------------------------- leave
@@ -1459,7 +1546,7 @@ export function startShooter(V3, app) {
     scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
     arrowTex.dispose(); for (const sg of signs) sg.ar?.material.dispose();
-    const objs = [pts, tLines, mugs, vm, flashMesh, ...cacheMeshes.map(c => c.m)];
+    const objs = [pts, tLines, mugs, vm, flashMesh, shockRing, shockWall, ...cacheMeshes.map(c => c.m)];
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();

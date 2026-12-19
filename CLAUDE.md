@@ -210,3 +210,10 @@ writes web/data/3dlite/decks.json: SITG cadastral hard surfaces / sand, landing 
 ≥ 30 % over 4 m water cells, as flat slabs at the 30th percentile of the 1 m DSM (clamped 372.9–375 m). view3d.js draws them
 with the bridges (paving colour) and exposes `gameCtx().decks`; shooter.js fills them into the walk grid before the
 buildings (cabins stay solid), one bridge code per 0.25 m height. Rerun after a rebuild of the 3D data.
+
+## Les Paul at Lead Music (2026-12-19, branch les-paul)
+Shooter weapon 8 "LES PAUL": a voxel sunburst single-cut (`lesPaul` in shooter.js, half size) floats outside Lead Music,
+rue Albert-Richard 2 (SITG CAD_ADRESSE point 2499712.65/1118098.15). Fire = one power chord (`bigChord`: E5 + octave
+through a hard tanh fuzz, 3 s ring, whammy dive) and a shockwave (`shockStep`: ground ring + see-through wall growing at
+60 m/s) that floors every villain within 55 m, no line of sight needed, in order of distance. Charge 0-100 %, full at
+pickup, refills in 15 s. Keys now 1-8 (guitar last so the older numbers stay). Debug: `__shoot.shock()`.
