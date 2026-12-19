@@ -674,7 +674,7 @@ export function startShooter(V3, app) {
     <div class="sboost" hidden><span class="slab">CAFE TURBO</span><b>60</b></div>
     <div class="shealth"><span class="slab">SANTE</span><span class="sblocks hp">${"<i></i>".repeat(10)}</span></div>
     <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots">${ORDER.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join("")}</span></div>
-    <div class="sbtnbar"><button class="sbtn snazi" type="button">DÉSACTIVER LES NAZIS</button><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
+    <div class="sbtnbar"><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button><i class="sbreak"></i><button class="sbtn snazi" type="button">DÉSACTIVER LES NAZIS</button></div>
     <div class="scross"></div>
     <div class="sperf" hidden></div>
     <div class="sbanner" hidden></div>
