@@ -11,6 +11,7 @@ import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
 import { buildCathedral, isCathedral } from "./cathedral.js";
 import { buildSkatepark } from "./skatepark.js";
+import { buildReformWall, makeReformGround, makePaint, cutReformGround } from "./reformwall.js";
 
 const TILE = 250;                       // cells per tile side
 const C = {                             // palette (e5k.github.io)
@@ -99,7 +100,9 @@ export async function create(container, opts) {
   // Plainpalais skatepark (skatepark.js): the bowls from the 1 m LiDAR, cut into the smooth lite ground
   const SKP = LITE ? await get("skatepark.json", "json").catch(() => null) : null;
   const park = SKP && buildSkatepark(THREE, SKP, groundAt0, { colourAt: (x, z) => CLS[CL[Math.min(H - 1, Math.max(0, Math.floor(z / R))) * W + Math.min(W - 1, Math.max(0, Math.floor(x / R)))]] || CLS[0] });
-  const groundAt = park ? (x, z) => park.heightAt(x, z) ?? groundAt0(x, z) : groundAt0;
+  // Reformation Wall (reformwall.js): the rampart, the wall and its moat, which the 4 m ground turns into a slope
+  const wallG = LITE ? makeReformGround(groundAt0) : null;
+  const groundAt = LITE ? (x, z) => wallG.heightAt(x, z) ?? park?.heightAt(x, z) ?? groundAt0(x, z) : groundAt0;
 
   // ---------------------------------------------------------------- renderer / scene
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -197,6 +200,7 @@ export async function create(container, opts) {
   ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
   mat.flatShading = !LITE;                 // lite: smooth ground, faceted blocks
+  if (LITE) cutReformGround(mat);          // the Reformation Wall draws its own ground (reformwall.js)
   // ground beyond the model: an apron that leaves the model's rim at its own height and eases over APRON m
   // to one level GL, then a flat plane with a hole for the model, out past the far clip. No plinth, no shadows
   // on it, and it gives a horizon line that the sun, moon and stars set behind.
@@ -344,6 +348,15 @@ export async function create(container, opts) {
       const eg = new LineSegmentsGeometry(); eg.setPositions(cat.edges);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
       lite.cathedral = { m, e };
+    }
+    {                                      // Reformation Wall (reformwall.js), with its paint layer for the balloon game
+      const rw = buildReformWall(groundAt0), paint = makePaint();
+      const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      paint.patch(mat);
+      const m = new THREE.Mesh(rw.geometry, mat); m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
+      const eg = new LineSegmentsGeometry(); eg.setPositions(rw.edges);
+      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+      lite.reform = { m, e }; wallG.paint = paint;
     }
     if (park) {                            // skatepark: same toon concrete as the ground
       const m = park.group.children[0]; m.material.dispose();
@@ -923,7 +936,7 @@ export async function create(container, opts) {
       debug(name, on) {
         if (name === "ink") dbg.ink = on;
         if (name === "shadows") { renderer.shadowMap.autoUpdate = on; if (on) renderer.shadowMap.needsUpdate = true; }
-        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || []), ...(lite.cathedral ? [lite.cathedral] : [])]) p.e.visible = on && p.m.visible;
+        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || []), ...(lite.cathedral ? [lite.cathedral] : []), ...(lite.reform ? [lite.reform] : [])]) p.e.visible = on && p.m.visible;
         if (name === "trees" && lite.forest) lite.forest.group.visible = on;
         if (name === "msaa") { rt.samples = on ? 4 : 0; rt.dispose(); }
         if (name === "pixels") { renderer.setPixelRatio(on ? 1 : 0.5); resize(); }
@@ -949,7 +962,7 @@ export async function create(container, opts) {
       warm() { updateLOD(); pumpLOD(1e4); if (layersDirty) assignLayers(); camera.layers.set(0); renderer.compile(scene, camera); camera.layers.set(OVER); renderer.compile(scene, camera); camera.layers.set(0); },
       // street shooter (shooter.js): raw building / bridge outlines, terraces, the class grid, and the camera clip
       // planes (first person needs a near plane in centimetres; the ink pass reads the same near/far)
-      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park,
+      blocks: BL, bridges: BR, decks: DK, terraces: T3, grid: { W, H, R, cls: CL }, skatepark: park, reform: wallG,
       clip(near, far) {
         camera.near = near; camera.far = far; camera.updateProjectionMatrix();
         inkMat.uniforms.near.value = near; inkMat.uniforms.far.value = far; occU.occNF.value.set(near, far);
