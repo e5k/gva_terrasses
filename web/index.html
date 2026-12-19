@@ -136,11 +136,11 @@
 </noscript>
 <main id="stage">
   <div id="map"></div>
-  <div id="scene3d" hidden></div>
+  <div id="scene3d"></div>
   <div class="seg viewtoggle" id="viewtoggle" role="radiogroup" aria-label="Vue">
     <button data-v="2d">Carte</button><button data-v="3d" class="on">3D</button>
   </div>
-  <div id="load3d" class="hud small" hidden></div>
+  <div id="load3d" class="hud small">Chargement du modèle 3D…</div>
   <div id="pop3d" class="pop3d" hidden></div>
   <div id="hud3d" class="hud" hidden>
     <div class="hudrow">
@@ -164,6 +164,7 @@
 <script src="vendor/suncalc.js"></script>
 <script src="vendor/opening_hours.js"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+<link rel="modulepreload" href="view3d.js">
 <script type="module" src="app.js"></script>
 </body>
 </html>
