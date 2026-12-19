@@ -7,7 +7,7 @@
 //
 // Everything here is instanced and made once; shooter.js passes its helpers in G and calls update() every frame.
 
-const SPOT = [6.15453, 46.21024];          // lon/lat: on the jetty of the Bains, by the buvette
+const SPOT = [6.15460, 46.21028];          // lon/lat: on the jetty of the Bains, by the buvette
 const QUAI = [6.15285, 46.21104];          // where you crawl out after a PLOUF (quai du Mont-Blanc, at the jetty root)
 const FLEE_R = 110;                        // walk this far from the jetty and the swans keep the Bains
 const WAVES = [                            // swimmers, flyers, black swan
