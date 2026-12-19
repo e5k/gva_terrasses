@@ -16,6 +16,7 @@ import { makePoliticians } from "./politicians.js";
 import { CHAIR_LEGS } from "./nations.js";
 import { startTimecar } from "./timecar.js";
 import { loadOldGeneva, makeOldGeneva } from "./oldgeneva.js";
+import { CATHEDRAL, isCathedral } from "./cathedral.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -35,6 +36,10 @@ const SPOTS = [
 // a coffee floats in front of Horace and Le Fix: drink it and you run x2.5 for a minute; it comes back 2 min later
 const COFFEE = [{ where: "HORACE", ll: [6.135051, 46.203097] }, { where: "LE FIX", ll: [6.147181, 46.219344] }];
 const BOOST = { s: 60, k: 2.5, back: 120000, fov: 84 };
+// a sniper rifle on the Cour Saint-Pierre: pick it up and you climb to the top of the cathedral's north tower, where
+// you shoot with a scope (x1, x3, x9) until you come back down (E). u/v: the cathedral's frame (cathedral.js),
+// u along the axis towards the choir, v to the south; the north tower stands at u 0, v -15, its pyramid tip at +48.5 m
+const SNIPER = { rifle: [-61, 0], tower: [0, -15], tip: 48.5, cool: 1.25, dmg: 6, range: 600, zooms: [70, 22, 8], up: 3.4, down: 1.8 };
 const MELEE = ["hammer", "bat", "saw", "katana"];
 const ORDER = ["pistol", "amp", "jet", ...MELEE, "guitar"];
 const EYE = 1.65, BODY_R = 0.4, WALK = 6, RUN = 11;  // m, m/s
@@ -59,6 +64,7 @@ const WEAPONS = {
   katana: { name: "KATANA", reach: 3.0, dmg: 4, swing: 0.38, kb: 6, multi: true },
   // the Les Paul from Lead Music: one massive power chord, a shockwave that floors every villain within radius m
   guitar: { name: "LES PAUL", max: 100, refill: 100 / 15, radius: 55, speed: 60 },   // charge %, %/s, m, m/s
+  sniper: { name: "SNIPER" },                                       // only on the tower of Saint-Pierre, not in the menu
 };
 
 export function startShooter(V3, app) {
@@ -112,6 +118,16 @@ export function startShooter(V3, app) {
     const i = BR.length; BR.push([t - 4, t, []]); for (const rings of list) fill(rings, 181 + i);
   }
   for (const [base, top, rings] of X.blocks) fill(rings, clamp(Math.round(top - base), 1, 180));
+  {  // Saint-Pierre's outline is one 42 m slab: lower it to the roofs and keep the towers and the spire, so lines of sight
+     // from the north tower (the sniper) reach the streets round it (heights from cathedral.js)
+    const a = CATHEDRAL.angle * Math.PI / 180, w = (u, v) => [CATHEDRAL.x + u * Math.cos(a) - v * Math.sin(a), CATHEDRAL.z + u * Math.sin(a) + v * Math.cos(a)];
+    const rect = (u0, u1, v0, v1) => [[...w(u0, v0), ...w(u1, v0), ...w(u1, v1), ...w(u0, v1)]];
+    const cat = X.blocks.find(b => isCathedral(b));
+    if (cat) {
+      fill(cat[2], 26);
+      fill(rect(-6.5, 6.5, -21.5, -8.5), 41); fill(rect(-6.5, 6.5, 9, 22), 41); fill(rect(-3.5, 3.5, -3.5, 3.5), 70);
+    }
+  }
   if (X.reform) { for (const r of X.reform.moat) fill(r, 255); for (const r of X.reform.solid) fill(r, 9); }   // Reformation Wall and its moat
   X.bridges.slice(0, 70).forEach(([, , rings], i) => fill(rings, 181 + i));
   if (NAT) for (const [a, b, c, d] of CHAIR_LEGS) {      // the Broken Chair: you walk under the seat, not through its legs
@@ -221,7 +237,7 @@ export function startShooter(V3, app) {
     silver: 0xc9ced2, red: 0xc23a22, redD: 0x8e2416, white: 0xf4f1e8, belt: 0x4a3220, jeans: 0x9dbbd4, cuff: 0xd2e1ee,
     oxblood: 0x5a1418, stitch: 0xe8c23a, stub: 0xb8987c, gun: 0x2b2d2f, gunL: 0x55595c, amber: PAL.amber, cream: PAL.cream,
     foam: 0xfbf3df, beer: 0xe0a028, glass: 0xc8dde0, teal: PAL.teal, steel: PAL.steel, tolex: 0x1c1c1c, orange: PAL.orange,
-    coffee: 0x3b2214, crema: 0xb07a45,
+    coffee: 0x3b2214, crema: 0xb07a45, wood: 0x6b4426, woodL: 0x8a5a32,
   };
   // the old blocky cross, as 5x5 voxels on a white square: stylised, pixel-art, never a crisp emblem
   const CROSS = ["X.XXX", "X.X..", "XXXXX", "..X.X", "XXX.X"];
@@ -426,6 +442,15 @@ export function startShooter(V3, app) {
     [0.042, -0.025, -0.36, 0.06, -0.005, -0.3, COL.skin], [0.06, -0.025, -0.26, 0.1, -0.005, -0.2, COL.skin],
     [-0.05, -0.04, -0.17, 0.06, 0.01, -0.02, COL.white], [-0.055, -0.05, -0.04, 0.065, 0.02, 0.12, 0x2b2d2f]]);
   let slapT = 0;
+  // the sniper rifle: long barrel, a fat scope on top, wooden stock (camera space, barrel ahead along -z)
+  const rifleModel = [[-0.028, -0.075, 0.02, 0.028, 0.0, 0.22, COL.wood], [-0.03, -0.045, -0.22, 0.03, 0.012, 0.03, COL.woodL],
+    [-0.024, -0.03, -0.2, 0.024, 0.016, 0.02, COL.gun], [-0.009, -0.022, -0.6, 0.009, -0.004, -0.2, COL.gunL],
+    [-0.016, -0.028, -0.64, 0.016, 0.002, -0.58, COL.gun], [-0.019, 0.03, -0.19, 0.019, 0.062, 0.0, COL.black],
+    [-0.026, 0.024, -0.25, 0.026, 0.068, -0.19, COL.gun], [-0.024, 0.026, 0.0, 0.024, 0.066, 0.05, COL.gun],
+    [-0.008, 0.016, -0.15, 0.008, 0.03, -0.12, COL.gun], [-0.008, 0.016, -0.06, 0.008, 0.03, -0.03, COL.gun],
+    [-0.006, 0.062, -0.11, 0.006, 0.075, -0.08, COL.gunL], [0.024, 0.0, -0.03, 0.05, 0.014, -0.01, COL.silver],
+    [-0.014, -0.09, -0.12, 0.014, -0.03, -0.07, COL.black], [-0.016, -0.13, -0.02, 0.016, -0.04, 0.02, COL.wood]];
+  VM.sniper = vox([...rifleModel, [-0.035, -0.17, -0.045, 0.035, -0.09, 0.03, COL.skin], [-0.03, -0.07, -0.3, 0.03, -0.03, -0.22, COL.skin]]);
   const vmMat = toon({ emissive: 0x555555 });
   const vm = new THREE.Mesh(VM.pistol, vmMat); vm.renderOrder = 9; scene.add(vm);
   const flashMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
@@ -651,6 +676,10 @@ export function startShooter(V3, app) {
     zoom() { [262, 330, 392, 523, 659, 784, 1047].forEach((f, k) => tone(f, 0.07, 0.12, "square", 0.55 + k * 0.05)); },
     gulp() { [180, 150, 170].forEach((f, k) => tone(f, 0.1, 0.18, "sine", k * 0.14, 0, f * 0.6)); tone(95, 0.45, 0.16, "sawtooth", 0.5, 0, 70); },
     empty() { tone(1400, 0.03, 0.06); },
+    rifle() {                          // a crack, the echo off the old town, then the bolt
+      noise(0.3, 3800, 180, 0.7, 0.95); tone(70, 0.25, 0.25, "square", 0, 0, 40);
+      noise(0.6, 900, 200, 0.6, 0.22, "lowpass", 0, 0.3); tone(1800, 0.03, 0.08, "square", 0.62); tone(1200, 0.04, 0.08, "square", 0.8);
+    },
     over() { [659, 523, 392, 262].forEach((f, k) => tone(f, 0.22, 0.16, "square", k * 0.2)); },
     fanfare() {
       [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, k) => tone(f, 0.11, 0.18, "square", k * 0.075));
@@ -665,6 +694,7 @@ export function startShooter(V3, app) {
   const el = document.createElement("div");
   el.id = "shooter"; el.className = `santa shoot${TOUCH ? " touch" : ""}`;
   el.innerHTML = `
+    <div class="sscope"><i></i></div>
     <div class="sbar">
       <div class="scol"><span class="slab">SCORE</span><b class="sscore">000000</b></div>
       <div class="scol"><span class="slab">NIVEAU</span><b class="swave">1</b></div>
@@ -676,6 +706,7 @@ export function startShooter(V3, app) {
     <div class="sweap"><span class="slab sname">PETOIRE</span><b class="sammo">∞</b><span class="sslots">${ORDER.map((w, k) => `<i data-w="${w}">${k + 1}</i>`).join("")}</span></div>
     <div class="sbtnbar"><button class="sbtn snazi" type="button">DÉSACTIVER LES NAZIS</button><button class="sbtn smute" type="button"></button><button class="sbtn squit" type="button">QUIT</button></div>
     <div class="scross"></div>
+    <button class="sbtn sdown" type="button">DESCENDRE${TOUCH ? "" : " (E)"}</button>
     <div class="sperf" hidden></div>
     <div class="sbanner" hidden></div>
     <div class="spops"></div>
@@ -694,6 +725,7 @@ export function startShooter(V3, app) {
     if (master) master.gain.value = muted ? 0 : 0.5;
   });
   q(".squit").addEventListener("click", e => { e.stopPropagation(); stop(); });
+  q(".sdown").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); descend(); });
   // "Désactiver les Nazis": no such switch. One of two answers at random, as a big arcade banner
   const NAZI_OFF = ["ILS SONT DÉJÀ LÀ\u00a0!", "POUR ÇA, RÉVEILLEZ-VOUS\u00a0!"];
   const naziOff = (cls = "") => banner(NAZI_OFF[Math.floor(Math.random() * NAZI_OFF.length)], "", 2600, `nazioff ${cls}`);
@@ -707,6 +739,7 @@ export function startShooter(V3, app) {
     swap.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); hold.menu = false; clearTimeout(hold.t); hold.t = setTimeout(() => { hold.menu = true; if (mode === "play") openMenu(); }, 450); });
     swap.addEventListener("pointerup", e => {
       e.stopPropagation(); clearTimeout(hold.t); if (hold.menu || mode !== "play") return;
+      if (perch) { zoomStep(0); return; }
       const order = ORDER.filter(w => have[w]); setWeapon(order[(order.indexOf(weapon) + 1) % order.length]);
     });
     q(".spause").addEventListener("click", e => { e.stopPropagation(); if (mode === "play") pause(); });
@@ -796,6 +829,7 @@ export function startShooter(V3, app) {
     for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     if (!past) { swans.dots(dot); balloons?.dots(dot); pols.dots(dot); JL.mapDot(dot); }
+    if (!past && SN.ok && !perch && Math.hypot(SN.x - pl.x, SN.z - pl.z) < 200) dot(SN.x, SN.z, "#f5e9cf", 4);
     SG.mapDot(dot);
     if (car) {                          // the car: always on the map, pinned to its edge when far
       const c = car.dot(), dx = c.x - pl.x, dz = c.z - pl.z, L = Math.hypot(dx, dz), k = L > 180 ? 180 / L : 1;
@@ -886,6 +920,123 @@ export function startShooter(V3, app) {
       frame(dt) { stepParticles(dt); stepTracers(dt); if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); } },
     } });
 
+  // the sniper of Saint-Pierre: a rifle on the Cour Saint-Pierre lifts you to the tip of the north tower's pyramid
+  const catW = (u, v) => {
+    const a = CATHEDRAL.angle * Math.PI / 180;
+    return [CATHEDRAL.x + u * Math.cos(a) - v * Math.sin(a), CATHEDRAL.z + u * Math.sin(a) + v * Math.cos(a)];
+  };
+  const SN = (() => {
+    const [rx0, rz0] = catW(...SNIPER.rifle), [x, z] = nearestReach(Math.round(rx0), Math.round(rz0)), [tx, tz] = catW(...SNIPER.tower);
+    const [jx, jz] = X.lv95ToScene(...toLV95(6.15589, 46.20737));   // the Jet d'eau: you arrive at the top facing the Rade
+    const ok = reachAt(x, z) && Math.hypot(x - rx0, z - rz0) < 25 && tx > 0 && tz > -NZ && tx < SX && tz < SZ;
+    const m = new THREE.Mesh(vox(rifleModel), toon({ emissive: 0x6a6a6a })); m.scale.setScalar(3.2); m.castShadow = true; m.visible = ok;
+    m.position.set(x, surfaceAt(x, z) + 0.9, z); scene.add(m);
+    return { ok, m, x, z, tx, tz, top: CATHEDRAL.ground + SNIPER.tip + EYE - 0.4, aEnd: Math.atan2(jz - tz, jx - tx), away: true, hinted: false };
+  })();
+  let perch = null;                      // null in the street, else { on: "up" | "top" | "down", t, zoom, ... }
+  const pEye = new THREE.Vector3(), pEul = new THREE.Euler(0, 0, 0, "YXZ");
+  // where the villains gather while you are up there: the reachable spot in sight of the tower nearest the rifle
+  // (the Cour Saint-Pierre itself is hidden behind the nave), so they come into the open trying to get at you
+  function gatherSpot() {
+    if (SN.gather) return SN.gather;
+    const eye = new THREE.Vector3(SN.tx, SN.top, SN.tz), at = new THREE.Vector3();
+    let best = null, bd = 1e9;
+    for (let z = SN.tz - 90; z <= SN.tz + 90; z += 2) for (let x = SN.tx - 90; x <= SN.tx + 90; x += 2) {
+      const r = Math.hypot(x - SN.tx, z - SN.tz); if (r < 25 || r > 90 || !reachAt(x, z) || !clear(x, z, 0.5)) continue;
+      const d = Math.hypot(x - SN.x, z - SN.z); if (d >= bd || !los(eye, at.set(x, surfaceAt(x, z) + 1.2, z))) continue;
+      bd = d; best = [x, z];
+    }
+    return (SN.gather = best || [SN.x, SN.z]);
+  }
+  function climb() {
+    const a0 = Math.atan2(pl.z - SN.tz, pl.x - SN.tx), r0 = Math.hypot(pl.x - SN.tx, pl.z - SN.tz);
+    let sweep = ((SN.aEnd - a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); if (sweep < Math.PI) sweep += 2 * Math.PI;
+    perch = { on: "up", t: 0, zoom: 0, y0: pl.y, a0, r0, sweep };
+    mode = "perch"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); swingT = 0; vm.visible = false; flashMesh.visible = false;
+    SN.m.visible = false; el.classList.add("perched");
+    flash(PAL.cream, 0.3); sfx.fanfare(); noise(SNIPER.up, 300, 1400, 0.5, 0.15);
+    banner("SNIPER!", "ON MONTE EN HAUT DE LA TOUR NORD", 2200, "rocket");
+  }
+  function perchTop() {
+    perch.on = "top"; perch.zoom = 0;
+    pl.x = SN.tx; pl.z = SN.tz; pl.y = SN.top; pl.moving = 0;
+    yaw = Math.atan2(Math.cos(SN.aEnd), -Math.sin(SN.aEnd)); pitch = -0.22;
+    vm.geometry = VM.sniper; vm.visible = true; recoil = -0.6; coolT = 0.3;
+    mode = "play"; last = 0; hud();
+    banner("LA CATHEDRALE EST A TOI", TOUCH ? "ARME: ZOOM · DESCENDRE: BOUTON" : "CLIC DROIT / Z / MOLETTE: ZOOM · E: DESCENDRE", 3200);
+  }
+  function zoomStep(d) {
+    if (perch?.on !== "top" || mode !== "play") return;
+    const z = d === 0 ? (perch.zoom + 1) % SNIPER.zooms.length : clamp(perch.zoom + d, 0, SNIPER.zooms.length - 1);
+    if (z === perch.zoom) return;
+    perch.zoom = z; tone(z ? 880 + z * 220 : 660, 0.05, 0.08, "square"); hud();
+  }
+  function descend() {
+    if (perch?.on !== "top" || mode !== "play") return;
+    perch = { on: "down", t: 0, x0: pl.x, z0: pl.z, y0: pl.y, yaw: Math.atan2(SN.x - pl.x, -(SN.z - pl.z)), pitch0: pitch };
+    mode = "perch"; KEYS.clear(); firing = false; vm.visible = false; flashMesh.visible = false; el.classList.remove("scoped");
+    noise(SNIPER.down, 1200, 300, 0.5, 0.15);
+  }
+  function perchOff() {                  // back in the street (or a new game)
+    if (!perch) return;
+    perch = null; el.classList.remove("perched", "scoped"); vm.geometry = VM[weapon]; vm.visible = true; SN.away = false;
+  }
+  function perchTick(dt, now) {          // true while the climb up or down owns the camera
+    if (!SN.ok) return false;
+    if (!perch) {
+      SN.m.visible = !past;
+      if (past) return false;
+      SN.m.rotation.y = now / 600; SN.m.position.y = surfaceAt(SN.x, SN.z) + 0.9 + Math.sin(now / 350) * 0.15;
+      if (mode !== "play" || swans.active || balloons?.active) return false;
+      const d = Math.hypot(pl.x - SN.x, pl.z - SN.z);
+      if (d > 5) SN.away = true;
+      if (d < 30 && Math.random() < dt * 8) emit(SN.x + rnd(-1, 1), SN.m.position.y + rnd(0, 1), SN.z + rnd(-1, 1), 0, 1.2, 0, PAL.amber, 0.8, 0, false);
+      if (!SN.hinted && d < 60) { SN.hinted = true; banner("UN SNIPER...", "PRENDS-LE: IL TE MONTE SUR LA TOUR", 2400); }
+      if (d < 2.2 && SN.away) climb();
+      return false;
+    }
+    if (perch.on === "top") { el.classList.toggle("scoped", perch.zoom > 0); return false; }
+    perch.t += dt;
+    let y, p;
+    if (perch.on === "up") {
+      // a spiral round the tower: up fast, in slowly, so you stay clear of the roofs; you watch the tower, then turn round
+      const k = Math.min(1, perch.t / SNIPER.up), up = 1 - (1 - k) ** 3, r = perch.r0 * (1 - k * k), a = perch.a0 + perch.sweep * (k * k * (3 - 2 * k));
+      p = pEye.set(SN.tx + Math.cos(a) * r, perch.y0 + (SN.top - perch.y0) * up, SN.tz + Math.sin(a) * r);
+      const b = clamp((k - 0.55) / 0.45, 0, 1), turn = b * b * (3 - 2 * b);
+      const yIn = Math.atan2(-Math.cos(a), Math.sin(a)), aim = Math.atan2(SN.top + 4 - p.y, Math.max(2, r));
+      y = yIn + Math.PI * turn; pEul.set(clamp(aim, -0.6, 0.9) * (1 - turn) - 0.22 * turn, -y, 0, "YXZ");
+      if (k >= 1) { perchTop(); return false; }
+    } else {
+      const k = Math.min(1, perch.t / SNIPER.down), f = k * k * (3 - 2 * k), gy = surfaceAt(SN.x, SN.z) + EYE;
+      p = pEye.set(perch.x0 + (SN.x - perch.x0) * f, perch.y0 + (gy - perch.y0) * k * k, perch.z0 + (SN.z - perch.z0) * f);
+      y = perch.yaw; pEul.set(-0.7 * (1 - k), -y, 0, "YXZ");
+      if (k >= 1) { pl.x = SN.x; pl.z = SN.z; pl.y = gy; yaw = perch.yaw; pitch = 0; perchOff(); mode = "play"; last = 0; hud(); return false; }
+    }
+    camera.position.copy(p); camera.quaternion.setFromEuler(pEul); camera.updateMatrixWorld();
+    X.controls.target.set(p.x + Math.sin(y) * 120, groundAt(p.x + Math.sin(y) * 120, p.z - Math.cos(y) * 120), p.z - Math.cos(y) * 120);
+    placeEnemies(now); stepParticles(dt); stepTracers(dt); updateSigns(dt); turnArrows();
+    if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
+    if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
+    return true;
+  }
+  function sniperShot() {                // one heavy round, then the bolt: a body shot floors an SS or a skin, a head shot anyone
+    if (coolT > 0 || !firing) return;
+    coolT = SNIPER.cool; recoil = 1.2; showFlash(); sfx.rifle();
+    camera.getWorldDirection(fwd); ro.copy(camera.position);
+    const wt = wallHit(ro, fwd, SNIPER.range), h = rayEnemy(ro, fwd, wt);
+    const p = ro.clone().addScaledVector(fwd, h ? h.t : wt - 0.2);
+    tracer(muzzlePos(eTmp), p);
+    if (h) {
+      for (let k = 0; k < 24; k++) { const [a, b, c] = sph(); emit(p.x, p.y, p.z, a * 4, b * 4 + 1.5, c * 4, h.head ? 0xffffff : 0xff6a3a, 0.5); }
+      damage(h.e, h.head ? 99 : SNIPER.dmg, fwd.x * 5, fwd.z * 5, 0.8);
+      pop(h.head ? "PILE DANS LA TETE!" : "TOUCHE!", "small");
+    } else if (wt < SNIPER.range) {
+      for (let k = 0; k < 12; k++) { const [a, b, c] = sph(); emit(p.x, p.y, p.z, a * 3, Math.abs(b) * 4, c * 3, k % 2 ? PAL.cream : 0x9aa7ab, 0.7); }
+    }
+    pitch = Math.min(1.35, pitch + 0.03 * camera.fov / 70);      // the kick, smaller through the scope
+    alertNear(160);
+  }
+
   // the swans of the Bains des Pâquis (swans.js): a side game with pebbles, entered by walking up to the swan on the jetty
   const swans = makeSwans({
     THREE, scene, camera, vox, toon, rnd, clamp, pl, sph, emit, noise, tone, EYE, SX, SZ, code, free, solid, surfaceAt, groundAt, nearestReach, sfx, q,
@@ -957,8 +1108,8 @@ export function startShooter(V3, app) {
     const n = Math.ceil(pl.hp / 10);
     q(".hp").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < n));
     q(".shealth").classList.toggle("low", pl.hp <= 30);
-    q(".sname").textContent = balloons?.active ? balloons.hudName : swans?.active ? `GALETS · CYGNES ${swans.wave}/3` : WEAPONS[weapon].name;
-    q(".sammo").textContent = balloons?.active ? balloons.hudAmmo : swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" || weapon === "guitar" ? `${Math.floor(ammo[weapon])}%` : "∞";
+    q(".sname").textContent = perch ? "SNIPER" : balloons?.active ? balloons.hudName : swans?.active ? `GALETS · CYGNES ${swans.wave}/3` : WEAPONS[weapon].name;
+    q(".sammo").textContent = perch ? `x${Math.round(70 / SNIPER.zooms[perch.zoom || 0])}` : balloons?.active ? balloons.hudAmmo : swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" || weapon === "guitar" ? `${Math.floor(ammo[weapon])}%` : "∞";
     q(".sslots").querySelectorAll("i").forEach(d => { d.classList.toggle("have", have[d.dataset.w]); d.classList.toggle("on", d.dataset.w === weapon); });
   }
 
@@ -968,11 +1119,11 @@ export function startShooter(V3, app) {
     const r = Math.random(), type = wave >= 2 && !enemies.some(e => e.type === "chef") && r < 0.12 + wave * 0.02 ? "chef" : r < 0.55 ? "skin" : "ss";
     let spot = null;
     for (let k = 0; k < 80 && !spot; k++) {    // anywhere round you, 35-170 m off, apart from the others, out of sight if we can
-      const a = rnd(0, Math.PI * 2), d = 35 + 115 * Math.sqrt(Math.random()), x = pl.x + Math.sin(a) * d, z = pl.z - Math.cos(a) * d;
+      const a = rnd(0, Math.PI * 2), d = perch ? 40 + 150 * Math.sqrt(Math.random()) : 35 + 115 * Math.sqrt(Math.random()), x = pl.x + Math.sin(a) * d, z = pl.z - Math.cos(a) * d;
       if (!reachAt(x, z) || !clear(x, z, 0.5) || !flowDir(x, z, eDir)) continue;   // on the path map round you
       if (k < 60 && enemies.some(o => Math.hypot(o.x - x, o.z - z) < 18)) continue;
       const y = surfaceAt(x, z);
-      if (k < 40 && los(eye3.set(x, y + 1.6, z), plEye)) continue;
+      if (k < 40 && los(eye3.set(x, y + 1.6, z), plEye) !== !!perch) continue;   // out of sight, unless you are up the tower
       spot = [x, z, y];
     }
     if (!spot) return false;
@@ -1103,7 +1254,7 @@ export function startShooter(V3, app) {
     if (!e.see || dist > T.range) return;
     e.cool = T.rof * rnd(0.8, 1.4);
     const muzzle = eTmp.set(e.x + Math.sin(e.yaw) * 0.8 + Math.cos(e.yaw) * 0.32, e.y + 1.37, e.z + Math.cos(e.yaw) * 0.8 - Math.sin(e.yaw) * 0.32);
-    const chance = clamp(0.62 - dist / 85 + wave * 0.015 - (pl.moving > 0.5 ? 0.15 : 0), 0.07, 0.75);
+    const chance = clamp(0.62 - dist / 85 + wave * 0.015 - (pl.moving > 0.5 ? 0.15 : 0), 0.07, 0.75) * (perch ? 0.5 : 1);   // up the tower, behind the parapet
     const hitIt = Math.random() < chance;
     const aim = plEye.clone().add(new THREE.Vector3(hitIt ? 0 : rnd(-1.5, 1.5), hitIt ? -0.3 : rnd(-0.8, 1), hitIt ? 0 : rnd(-1.5, 1.5)));
     tracer(muzzle, aim);
@@ -1169,6 +1320,7 @@ export function startShooter(V3, app) {
     if (mode !== "play") return;
     if (swans.active) { if (firing && !dt) swans.press(); return; }
     if (balloons?.active) { if (firing && !dt) balloons.press(); return; }
+    if (perch) { sniperShot(); return; }
     if (firing && coolT <= 0 && swingT <= 0 && pols.trySlap()) {   // a politician within reach: a slap, not a shot
       coolT = 0.45; slapT = 0.32; vm.geometry = HAND; recoil = 0; hoseOn(false); sawOn(false); pl.shake = 0.06; return;
     }
@@ -1290,7 +1442,7 @@ export function startShooter(V3, app) {
   function showFlash() { flashT = 0.06; }
   function flash(col, a) { flashA = a; X.flash(col, a); }
   function setWeapon(w) {
-    if (!have[w] || w === weapon || swans?.active || balloons?.active) return;
+    if (!have[w] || w === weapon || swans?.active || balloons?.active || perch) return;
     hoseOn(false); sawOn(false); swingT = 0; weapon = w; vm.geometry = VM[w]; recoil = -0.6; coolT = Math.max(coolT, 0.25); hud();
   }
 
@@ -1346,14 +1498,16 @@ export function startShooter(V3, app) {
 
   // ---------------------------------------------------------------- input
   let locked = false;
-  const look = (dx, dy, k) => { yaw += dx * k; pitch = clamp(pitch - dy * k, -1.35, 1.35); };
+  const look = (dx, dy, k) => { if (perch) k *= camera.fov / 70; yaw += dx * k; pitch = clamp(pitch - dy * k, -1.35, 1.35); };
   const onMove = e => { if (TOUCH || e.pointerType === "touch") return touchMove(e); if (mode === "play" && locked) look(e.movementX, e.movementY, 0.0022); };
   const onDown = e => {
     if (TOUCH || e.pointerType === "touch") return touchDown(e);
     if (mode !== "play") return;
     if (!locked) { if (!TOUCH) canvas.requestPointerLock?.(); return; }
     if (e.button === 0) { firing = true; shoot(0); }
+    else if (e.button === 2) zoomStep(0);
   };
+  const onCtx = e => e.preventDefault();
   const onUp = e => { if (TOUCH || e.pointerType === "touch") return touchUp(e); if (e.button === 0) firing = false; };
   // ---- thumbs: a stick appears where the left thumb lands; the right thumb drags the view
   const stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, lookT = { id: null, x: 0, y: 0 }, stickEl = q(".sstick");
@@ -1387,7 +1541,7 @@ export function startShooter(V3, app) {
   const aTmp = new THREE.Vector3();
   function aimAssist(dt) {
     assistSlow = 1;
-    if (!TOUCH || mode !== "play" || !(looking > 0 || firing)) return;
+    if (!TOUCH || mode !== "play" || perch || !(looking > 0 || firing)) return;
     camera.getWorldDirection(fwd);
     let best = null, bestA = 0.07;            // ~4 degrees
     for (const e of enemies) {
@@ -1407,6 +1561,7 @@ export function startShooter(V3, app) {
   };
   const onWheel = e => {
     if (mode !== "play") return;
+    if (perch) { zoomStep(e.deltaY < 0 ? 1 : -1); return; }
     const order = ORDER.filter(w => have[w]), i = order.indexOf(weapon);
     setWeapon(order[(i + (e.deltaY > 0 ? 1 : -1) + order.length) % order.length]);
   };
@@ -1417,6 +1572,7 @@ export function startShooter(V3, app) {
     if (car && (mode === "drive" || mode === "carpick")) { car.key(e); if (mode === "drive" && /^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); } return; }
     if (e.code === "Escape") { if (down) { if (mode === "play") pause(); else if (mode === "pause") resume(); else if (mode === "menu") closeMenu(); } e.preventDefault(); return; }
     if (e.code === "KeyP" && down) { perfOn = !perfOn; perf.hidden = !perfOn; return; }
+    if (perch && down && !e.repeat && (e.code === "KeyE" || e.code === "KeyZ")) { if (e.code === "KeyE") descend(); else zoomStep(0); return; }
     if (e.code === "Space" || e.code === "Enter") {
       if (down && !e.repeat) { if (mode === "play") { firing = true; shoot(0); } else if ((mode === "intro" && ready) || mode === "over") newGame(); else if (mode === "pause") resume(); }
       if (!down && mode === "play") firing = false;
@@ -1428,7 +1584,7 @@ export function startShooter(V3, app) {
     if (/^(Key[WASD]|Arrow\w+)$/.test(e.code)) { down ? KEYS.add(e.code) : KEYS.delete(e.code); e.preventDefault(); }
   };
   const onBlur = () => { KEYS.clear(); firing = false; skate?.blur(); car?.blur(); if (mode === "play") pause(); };
-  canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerdown", onDown);
+  canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("contextmenu", onCtx);
   addEventListener("pointerup", onUp); canvas.addEventListener("wheel", onWheel, { passive: true });
   document.addEventListener("pointerlockchange", onLock);
   addEventListener("keydown", onKey); addEventListener("keyup", onKey); addEventListener("blur", onBlur);
@@ -1439,7 +1595,7 @@ export function startShooter(V3, app) {
     card(`<h3 class="sjump">SHOOT THE NAZI!</h3><canvas class="sface" width="376" height="134"></canvas>
       <p class="shelp">${TOUCH ? "POUCE GAUCHE: MARCHER · POUCE DROIT: VISER · FEU: TIRER · ARME: CHANGER (APPUI LONG: MENU)"
         : "SOURIS OU FLECHES: VISER · CLIC/ESPACE: TIRER · WASD: MARCHER · SHIFT: COURIR · 1-8 OU TAB: ARMES"}<br>
-      BIERES AUX TERRASSES = SANTE · CAFE CHEZ HORACE ET AU FIX = TURBO · SEPT ARMES CACHEES EN VILLE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
+      BIERES AUX TERRASSES = SANTE · CAFE CHEZ HORACE ET AU FIX = TURBO · SEPT ARMES CACHEES EN VILLE · UN SNIPER A SAINT-PIERRE · GARE AUX CYGNES DES BAINS DES PAQUIS...${TOUCH && !STANDALONE && !FS_API
         ? "<br><span class=\"sfs\">PLEIN ECRAN: PARTAGE > SUR L'ECRAN D'ACCUEIL</span>" : ""}</p>
       <div class="sload"><div class="sblocks">${"<i></i>".repeat(LOAD_BLOCKS)}</div><p class="sinvite">LOADING...</p></div>`,
       [["START", "play", "on"], ["QUIT", "quit"]]);
@@ -1463,7 +1619,7 @@ export function startShooter(V3, app) {
   // weapon menu (Tab or Q): pauses the game, pick with a click or a number
   let menuOpening = false;
   function openMenu() {
-    if (swans.active || balloons?.active) return;
+    if (swans.active || balloons?.active || perch) return;
     mode = "menu"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300);
     const c = q(".scard");
@@ -1514,6 +1670,7 @@ export function startShooter(V3, app) {
       hideMelee(); for (const w of ORDER) have[w] = w === "pistol"; awarded = false; mugCool.clear();
       for (const c of cups) c.back = 0;
     }
+    if (perch) { perchOff(); if (mode !== "over") toStart(); }
     swans.reset(); balloons?.reset(); pols.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; boostT = 0; boostHud(); hud(); mode = "play"; last = 0;
@@ -1592,6 +1749,12 @@ export function startShooter(V3, app) {
     }
     pl.bob += Math.hypot(mx, mz) * n * (boostT > 0 ? 1.9 / BOOST.k : 1.9);
   }
+  function perchLook(dt) {               // on the tower: no walking, the arrows aim (slower through the scope)
+    const k = camera.fov / 70;
+    pitch = clamp(pitch + ((KEYS.has("ArrowUp") ? 1 : 0) - (KEYS.has("ArrowDown") ? 1 : 0)) * 1.3 * k * dt, -1.35, 1.35);
+    yaw += ((KEYS.has("ArrowRight") ? 1 : 0) - (KEYS.has("ArrowLeft") ? 1 : 0)) * 2.2 * k * dt;
+    pl.moving = 0;
+  }
   function portrait() { return TOUCH && innerHeight > innerWidth; }
   function tick(now) {
     el.classList.toggle("portrait", portrait());
@@ -1618,11 +1781,12 @@ export function startShooter(V3, app) {
     }
     if (SG.tick(dt, now)) return;        // sitting on the blanket: the stargazing view owns the camera
     if (JL.tick(dt, now)) return;        // on the Jet d'eau: the launch map or the flight owns the camera
+    if (perchTick(dt, now)) return;      // climbing up or down the tower of Saint-Pierre
     const live = mode === "play" ? dt : 0;
     looking = Math.max(0, looking - dt); aimAssist(live);
     if (TOUCH && (chunkT -= dt) <= 0 && !flyIn) { chunkT = 0.5; X.chunks({ cx: pl.x, cz: pl.z, radius: 520 }); }
     if (live) {
-      walkPlayer(live);
+      if (perch) perchLook(live); else walkPlayer(live);
       coolT -= live;
       if (have.amp) ammo.amp = Math.min(WEAPONS.amp.max, ammo.amp + live / WEAPONS.amp.regen);
       if (have.jet && !(weapon === "jet" && firing)) ammo.jet = Math.min(WEAPONS.jet.max, ammo.jet + WEAPONS.jet.refill * live);
@@ -1638,7 +1802,7 @@ export function startShooter(V3, app) {
       }
       if (Math.floor(now / 250) !== Math.floor((now - raw * 1000) / 250) && weapon !== "pistol") hud();
     }
-    pl.y += (surfaceAt(pl.x, pl.z) + EYE - pl.y) * Math.min(1, dt * 12);
+    if (!perch) pl.y += (surfaceAt(pl.x, pl.z) + EYE - pl.y) * Math.min(1, dt * 12);
     plEye.set(pl.x, pl.y, pl.z);
     const bobY = Math.sin(pl.bob) * 0.06 * pl.moving, sh = pl.shake > 0 ? pl.shake * 0.4 : 0;
     pl.shake = Math.max(0, pl.shake - dt);
@@ -1650,8 +1814,8 @@ export function startShooter(V3, app) {
       if (k >= 1) { flyIn = null; warmUp(); warmed = now; }
     } else {
       camera.position.copy(eyeP); camera.quaternion.copy(aim());
-      const fov = boostT > 0 && pl.moving && mode === "play" ? BOOST.fov : 70;
-      if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
+      const fov = perch ? SNIPER.zooms[perch.zoom] : boostT > 0 && pl.moving && mode === "play" ? BOOST.fov : 70;
+      if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * (perch ? 14 : 5)); camera.updateProjectionMatrix(); }
     }
     camera.updateMatrixWorld();
     // shadows, terrain detail and sky follow a point on the ground ahead of us
@@ -1660,7 +1824,7 @@ export function startShooter(V3, app) {
     controls.target.set(pl.x + hx * 120, groundAt(pl.x + hx * 120, pl.z + hz * 120), pl.z + hz * 120);
 
     if (mode === "play") {
-      if ((flowT -= dt) <= 0) { flowT = 0.35; updateFlow(pl.x, pl.z); }
+      if ((flowT -= dt) <= 0) { flowT = 0.35; if (perch) updateFlow(...gatherSpot()); else updateFlow(pl.x, pl.z); }   // up the tower: they gather in sight of it
       // no waves: the streets round you keep a population of villains, growing with your kills and time played
       playT += dt;
       const lvl = 1 + Math.floor(kills / 8);
@@ -1681,7 +1845,7 @@ export function startShooter(V3, app) {
       } else e.bestT = 0;
     }
     placeEnemies(now);
-    if (!past) { swans.update(live, now); balloons?.update(live, now); pols.update(live, now); pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
+    if (!past) { swans.update(live, now); balloons?.update(live, now); pols.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
     else if (live && pl.hp < 100 && OG.fountain(pl.x, pl.z, now)) {      // 1840: the fountains heal
       pl.hp = Math.min(100, pl.hp + 25); sfx.gulp(); flash(PAL.teal, 0.3); banner("SANTE!", "+25 · L'EAU DE LA FONTAINE", 1500); hud();
     }
@@ -1704,7 +1868,8 @@ export function startShooter(V3, app) {
       const W = WEAPONS[weapon], k = swingT > 0 ? 1 - swingT / W.swing : 0, a = Math.sin(Math.PI * k);
       vm.rotateZ(-0.25 + a * 0.9); vm.rotateX(-0.3 - a * 1.6);
     } else vm.rotateX(0.06 + (recoil > 0 ? recoil * 0.12 : 0));
-    flashT -= dt; flashMesh.visible = flashT > 0;
+    if (perch) vm.visible = !perch.zoom;
+    flashT -= dt; flashMesh.visible = flashT > 0 && !perch?.zoom;
     if (flashMesh.visible) muzzlePos(flashMesh.position);
     if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
     if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
@@ -1712,7 +1877,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -1720,7 +1885,7 @@ export function startShooter(V3, app) {
     if (stopped) return; stopped = true;
     SG.dispose(); JL.dispose(); car?.dispose(); OG?.dispose();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
-    canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerdown", onDown);
+    canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("contextmenu", onCtx);
     removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);
     document.removeEventListener("pointerlockchange", onLock);
     removeEventListener("keydown", onKey); removeEventListener("keyup", onKey); removeEventListener("blur", onBlur);
@@ -1730,7 +1895,7 @@ export function startShooter(V3, app) {
     scene.remove(signGroup);
     for (const m of signMats.values()) { m.map.dispose(); m.dispose(); }
     arrowTex.dispose(); for (const sg of signs) sg.ar?.material.dispose();
-    const objs = [pts, tLines, mugs, vm, flashMesh, shockRing, shockWall, ...cacheMeshes.map(c => c.m)];
+    const objs = [pts, tLines, mugs, vm, flashMesh, shockRing, shockWall, SN.m, ...cacheMeshes.map(c => c.m)];
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
