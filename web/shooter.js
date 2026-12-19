@@ -10,6 +10,7 @@ import { toLV95 } from "./view3d.js";
 import { startSkate } from "./skate.js";
 import { makeSwans } from "./swans.js";
 import { createStargaze } from "./stargaze.js";
+import { createJetLaunch } from "./jetlaunch.js";
 
 const START = [6.14265, 46.20935];                   // lon/lat: place de Cornavin, in front of the station
 const START_YAW = 2.55;                             // looking down the rue du Mont-Blanc towards the lake
@@ -746,6 +747,7 @@ export function startShooter(V3, app) {
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     swans.dots(dot);
     SG.mapDot(dot);
+    JL.mapDot(dot);
     g.restore();
     g.fillStyle = "#f5e9cf"; g.beginPath(); g.moveTo(s / 2, s / 2 - 7); g.lineTo(s / 2 - 5, s / 2 + 5); g.lineTo(s / 2 + 5, s / 2 + 5); g.fill();
   }
@@ -804,6 +806,17 @@ export function startShooter(V3, app) {
       fade(dt) { if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); } },
       hide() { for (const K of Object.values(kinds)) K.body.count = K.legs.count = 0; mugs.count = 0; vm.visible = pts.visible = tLines.visible = flashMesh.visible = false; },
       show() { vm.visible = pts.visible = tLines.visible = true; },
+    } });
+
+  // the Jet d'eau (jetlaunch.js): climb onto it, pick a street on the map and it throws you there
+  const JL = createJetLaunch({ X, V3, el, TOUCH, mapBase, CW, CH, EYE, nearestReach, reachAt, surfaceAt, groundAt, banner, tone, noise, flash, emit,
+    game: {
+      pl, get mode() { return mode; }, set mode(v) { mode = v; last = 0; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
+      get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; },
+      busy: () => swans.active, score(n) { score += n; hud(); },
+      hands(on) { vm.visible = on; flashMesh.visible = false; },
+      fade(dt) { if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); } },
+      frame(dt) { stepParticles(dt); stepTracers(dt); if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); } },
     } });
 
   // the swans of the Bains des Pâquis (swans.js): a side game with pebbles, entered by walking up to the swan on the jetty
@@ -1457,6 +1470,7 @@ export function startShooter(V3, app) {
       return;
     }
     if (SG.tick(dt, now)) return;        // sitting on the blanket: the stargazing view owns the camera
+    if (JL.tick(dt, now)) return;        // on the Jet d'eau: the launch map or the flight owns the camera
     const live = mode === "play" ? dt : 0;
     looking = Math.max(0, looking - dt); aimAssist(live);
     if (TOUCH && (chunkT -= dt) <= 0 && !flyIn) { chunkT = 0.5; X.chunks({ cx: pl.x, cz: pl.z, radius: 520 }); }
@@ -1533,13 +1547,13 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, skate, groundAt, surfaceAt };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, skate, groundAt, surfaceAt };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
   function stop() {
     if (stopped) return; stopped = true;
-    SG.dispose();
+    SG.dispose(); JL.dispose();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerdown", onDown);
     removeEventListener("pointerup", onUp); canvas.removeEventListener("wheel", onWheel);
