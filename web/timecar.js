@@ -188,14 +188,42 @@ export function startTimecar(o) {
     if (v < 50 / 3.6) armedJump = true;
     if (armedJump && v >= JUMP) { charge += dt; if (charge > 0.35) jump(); } else charge = Math.max(0, charge - dt);
   }
+  // a good landing spot: open ground joined to the rest of the city (never a rampart, a bastion's pocket or a roof),
+  // the car fits and the road is clear for a few car lengths ahead
+  function clear(x, z, h) {
+    const y0 = o.surfaceAt(x, z);
+    if (!fits(x, z, h, y0)) return false;
+    for (const b of [-1.8, 0, 1.8]) if (!o.good(x + Math.cos(h) * b * 0.5, z + Math.sin(h) * b * 0.5)) return false;
+    for (let d = 4; d <= 16; d += 4) {
+      const ax = x + Math.sin(h) * d, az = z - Math.cos(h) * d;
+      if (!o.good(ax, az) || Math.abs(o.surfaceAt(ax, az) - y0) > 1.6) return false;
+    }
+    return true;
+  }
+  function land() {
+    if (!o.good) return;
+    const hs = [head, head + Math.PI / 2, head - Math.PI / 2, head + Math.PI];
+    for (let d = 0; d <= 160; d += 2) {
+      const n = Math.max(1, Math.round(d * Math.PI / 2));             // about one try every 4 m round the ring
+      for (let k = 0; k < n; k++) {
+        const t = k / n * 2 * Math.PI, x = p.x + Math.cos(t) * d, z = p.z + Math.sin(t) * d;
+        for (const h of hs) if (clear(x, z, h)) {
+          if (d > 0 || h !== head) v *= 0.5;                          // a jolt on the way down
+          p.x = x; p.z = z; head = h; camYaw = h; return;
+        }
+      }
+    }
+    p.x = SPOT.x; p.z = SPOT.z; head = camYaw = SPOT.head; v = 0;        // nothing near: back on the Plaine
+  }
   function jump() {
     armedJump = false; charge = 0; trailT = 1.6;
     const coil = tmp.set(0, 1.0, -1.3).applyMatrix4(rig.matrixWorld);
     burst(coil.x, coil.y - 1, coil.z, [C.coil, 0xffffff, PAL.amber], 90, 7);
     flash(0xffffff, 0.95); sfx.jump(); o.shake(0.5);
     o.jump();                                         // the city changes under the wheels
+    land();
     place();
-    o.banner(o.past() ? `GENEVE · ${o.year}` : "GENEVE · 2026", o.past() ? "LES REMPARTS SONT ENCORE DEBOUT" : "RETOUR AU PRESENT", 3200, "rocket");
+    o.banner(o.past() ? `GENEVE · ${o.year}` : "GENEVE · 2026", o.past() ? "LES SAVOYARDS ATTAQUENT!" : "RETOUR AU PRESENT", 3200, "rocket");
     hudUp();
   }
   function trails(dt) {
@@ -261,6 +289,7 @@ export function startTimecar(o) {
     debug: () => ({ state, x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2), head: +head.toFixed(2), kmh: Math.round(Math.abs(v) * 3.6), charge }),
     setInput(k, on) { IN[k] = on; },
     teleport(x, z, h, speed = 0) { p.x = x; p.z = z; head = h; v = speed; place(); },
+    land() { land(); place(); return { x: p.x, z: p.z, head }; },
     dispose() {
       engine(false); scene.remove(rig);
       body.geometry.dispose(); for (const d of doors) d.children[0].geometry.dispose();

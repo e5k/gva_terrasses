@@ -273,3 +273,16 @@ Villains only exist in the present; in 1840 the 127 Céard fountains heal +25 (e
 - shooter.js: `OCC`/`BRS` are the live walk grid and bridge list (swapped by `timeJump()`), mode "drive"/"carpick" like
   the skate modes. Debug: `?mode=shoot&debug` -> `__shoot.car` (choose('drive'), setInput('gas', true), teleport,
   leave, debug), `__shoot.timeJump()`, `__shoot.past()`.
+
+## Savoyards in 1840 + safe landing (2026-12-19, branch savoyards)
+- In 1840 the villains are Savoyards (`TYPES` halb / archer / capt, models built from `savoyHead`/`morion` in shooter.js): red
+  doublets with the white cross, halberdiers (melee), archers (real arrows you can see coming, `arrows` + `stepArrows`), and
+  "LE CAPITAINE" (cuirass, plumed morion, sword) as the boss. Your kit there is bow / halberd / hammer (`ORDER_PAST`); the
+  present kit is kept in `kit` and restored on the way back. Your arrows drop a little (6 m/s²), stick in walls 5 s, head x1.5.
+  Game over in 1840 starts the new game in the present.
+- The walled city was a sealed pocket (gates and walls are solid), so the car could land inside a bastion ring and stay
+  stuck. `tools/oldgeneva.py open_gates()` cuts a 7 m road through Porte Neuve, Porte de Rive and Porte de Cornavin (walls,
+  outworks, covered way; bridges over the moat). `python tools/oldgeneva.py --gates` applies it to an existing old1840.json
+  without refetching (run it only once on a file made before open_gates).
+- timecar.js `land()` after each jump: nearest spot (spiral to 160 m, 4 headings) that is open ground (`code 0`) on the
+  shooter's reach grid, where the car fits and 16 m ahead is clear; else back to the Plaine spot. Speed halves if moved.
