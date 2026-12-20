@@ -201,7 +201,9 @@ export function makeSpit(G) {
   const ding = () => { G.tone(988, 0.35, 0.09, "sine"); G.tone(784, 0.5, 0.08, "sine", 0.18); };
 
   // ------------------------------------------------------------ walkers
-  const say = (text, cls = "kwak") => G.pop(text, cls);
+  // a shout from below; lines that come at the same moment are queued so they don't print on top of each other
+  let sayAt = 0;
+  const say = (text, cls = "kwak") => { const now = performance.now(), at = Math.max(now, sayAt); sayAt = at + 700; setTimeout(() => G.pop(text, cls), at - now); };
   function clearStains(p) { for (const s of p.stains) s.parent.remove(s); p.stains.length = 0; }
   function comeOut() {
     const out = pool.filter(p => p.state !== "in");
