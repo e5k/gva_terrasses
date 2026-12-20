@@ -334,3 +334,14 @@ Nazis keep roaming. Any attempt to shoot one counts (pistol ray `PQ.shotAt`, jet
 `PQ.blast(test)`; 1.6 s between counts): 1st and 2nd = warning banners, 3rd = mode "mobbed" (paquis.js owns the camera:
 they run in, pile on you, you end up on the ground) and `over(why)` shows "CA T'APPRENDRA A NOUS RESPECTER!".
 Warnings reset with a new game. Debug: `__shoot.pq` (ws, warns(), offence(i)).
+
+## Hockey brawl at the Vernets (2026-12-20, branch vernets-brawl)
+`web/brawl.js` (shooter side game, hooks next to the balloons'): away fans of a made-up club, the "HC Rostigraben"
+(yellow/black, beanies, viking helmets, beer), chant outside the Patinoire des Vernets (forecourt LV95 2499254/1116698, SE of
+CAD_BATIMENT EGID 295074673; doors at rue Hans-Wilsdorf 6). Walking up to the stick on the crowd barrier starts the fight:
+three periods (4, 6 with 2 can throwers, 5 + the capo with a megaphone; fewer on touch), only 2-3 come at you at once, the
+others circle at 4 m and shout. Click = stick swing (2.6 m, 1 dmg, knock-back), hold and release = slapshot (puck, 2 dmg,
+head x1.5 points). Hooligans have 3 HP (capo 10); KO = flat on their back with stars until the period ends, then they limp
+back in through the doors. Punch 7 (capo 12), beer can 5. Win = VICTOIRE AUX VERNETS (+ full health, +20 per break);
+0 HP = PENALITE DE MATCH (moved ~20 m away, 25 HP); > 60 m away = FORFAIT. Villains don't spawn during the fight.
+Debug: `__shoot.brawl` (enter, leave, hit, slap, swing, startPeriod, crew, rigs).
