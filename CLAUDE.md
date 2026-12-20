@@ -402,3 +402,17 @@ updates the coarse pass grid); new game / quit put cells and trees back.
   villains, burns trees. Stopped flows cool over 45 s and stay (max 6).
 - Debug `?mode=shoot&debug` -> `__shoot.vo`: at(t) freezes the cinematic clock (headless frames are slow), skip(), pull(),
   advance(m), makeBolt(hold), launchBomb(), trace(a), flows, state.
+
+## Fishing at Île Rousseau (2026-12-20, branch fishing)
+`web/fishing.js` (shooter side game, hooks next to the tomatoes'; `fishing.active` everywhere the other side games are
+checked, `fishing.pose(vm)` in the viewmodel code draws the line from the rod tip). A rod + bucket lean on the Rousseau
+statue (the solid cells inside the island box `ISLAND`); walking up puts you at the island's south railing (southernmost
+standable spot, facing the longest run of open water). Hold to cast (5-30 m), click when the float goes under, hold to
+reel / let go to give line; tension gauge (red = 0.85). 3 perch on worms (1-3 nibbles, 0.6 s window), then a pike on a
+perch as live bait (wait 2 s for it to swallow, 1 s window, runs + one jump, teeth cut the line after 1.5 s in the red),
+then the catfish: cast a ball of worms, clonk in rhythm (8 beats of 0.72 s, 6 within 0.17 s), 1.5 s window, long fight;
+it runs towards the Pont des Bergues piers (`pierSide`) or the weed: pull the view the other way while reeling, |phi| > 0.95
+snaps. 1.8 s in the red with it = PLOUF (25 HP). Pike and catfish are kissed on the mouth (MWAH, hearts, the catfish
+blushes) and released. Win = ROI DU RHONE (+3000, leftover perch +100 each, full health). Walking >10 m from the railing
+with perch in the bucket eats them (FILETS DE PERCHE, +25 HP each). No warden (Seb). Villains don't spawn while fishing.
+Debug: `__shoot.fish` (enter, leave, st, fish, T, clonk, hold(v), set({perch, got3, pike}), bite, castNow).
