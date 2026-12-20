@@ -20,6 +20,7 @@ import { makeBank } from "./bank.js";
 import { makePaquis } from "./paquis.js";
 import { makeBatie } from "./batie.js";
 import { makeSoup } from "./soup.js";
+import { makeVolcano } from "./volcano.js";
 import { CHAIR_LEGS } from "./nations.js";
 import { startTimecar } from "./timecar.js";
 import { loadOldGeneva, makeOldGeneva } from "./oldgeneva.js";
@@ -948,7 +949,7 @@ export function startShooter(V3, app) {
     for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     SP.dots(dot);
-    if (!past) { swans.dots(dot); balloons?.dots(dot); tomatoes.dots(dot); golf.dots(dot); brawl.dots(dot); pols.dots(dot); bank.dots(dot); PQ.dots(dot); BT.dots(dot); JL.mapDot(dot); }
+    if (!past) { swans.dots(dot); balloons?.dots(dot); tomatoes.dots(dot); golf.dots(dot); brawl.dots(dot); pols.dots(dot); bank.dots(dot); PQ.dots(dot); BT.dots(dot); VO.dots(dot); JL.mapDot(dot); }
     if (!past && SN.ok && !perch && Math.hypot(SN.x - pl.x, SN.z - pl.z) < 200) dot(SN.x, SN.z, "#f5e9cf", 4);
     SG.mapDot(dot);
     if (car) {                          // the car: always on the map, pinned to its edge when far
@@ -1326,6 +1327,22 @@ export function startShooter(V3, app) {
     addScore: n => { score += n; hud(); }, passAt: (c, r) => pass[r * CW + c] === 1, CW, CH, NZ,
     place: (x, z, a) => { pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; } });
   const noHarm = test => PQ.blast(test) || BT.blast(test);   // an area blow that reaches a Pâquis walker or an animal
+  // a volcano in Plainpalais (volcano.js): a switch on the wall of rue des Maraîchers 13 raises a cone in the park
+  // behind it and starts an eruption (ash plume in the wind, lightning, bombs, lava flows that burn)
+  function setCell(x, z, v) {          // today's walk grid, one metre, and the coarse passable cell over it
+    if (x < 0 || z < -NZ || x >= SX || z >= SZ) return;
+    occ[(z + NZ) * SX + x] = v;
+    const c = x >> 1, r = (z + NZ) >> 1, i = 2 * r * SX + 2 * c;
+    if (c < CW && r < CH) pass0[r * CW + c] = (walk(occ[i]) + walk(occ[i + 1]) + walk(occ[i + SX]) + walk(occ[i + SX + 1])) >= 2 ? 1 : 0;
+  }
+  const VO = makeVolcano({ THREE, scene, camera, controls, vox, toon, rnd, clamp, pl, sph, emit, noise, tone, groundAt, surfaceAt, free,
+    lv: (e, n) => X.lv95ToScene(e, n), touch: TOUCH, audioIO: () => audio() && { ac, master }, panOf: (x, z) => pan({ x, z }),
+    mode: () => mode, past: () => past, hurt: d => hurt(d), damage: (e, d) => damage(e, d), enemies: () => enemies,
+    banner, pop, flash, layer: el, canvas: () => canvas, jet: () => V3.jet, sunInfo: X.sunInfo, cutTrees: t => X.cutTrees ? X.cutTrees(t) : 0,
+    getCell: (x, z) => (x < 0 || z < -NZ || x >= SX || z >= SZ) ? 255 : occ[(z + NZ) * SX + x], setCell,
+    startCine() { bigMap(false); mode = "volcano"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); swingT = 0; shock = null; vm.visible = false; flashMesh.visible = false; },
+    endCine() { if (mode === "volcano") mode = "play"; vm.visible = true; } });
+  PLACES.push(["VOLCAN", VO.home.x, VO.home.z, "#d8321e"]);
 
   // the time-travel car (timecar.js) on the Plaine de Plainpalais, and Geneva in 1840 (oldgeneva.js)
   let past = false, OG = null, oldData = null;
@@ -2009,7 +2026,7 @@ export function startShooter(V3, app) {
       for (const c of cups) c.back = 0;
     }
     if (perch) { perchOff(); if (mode !== "over") toStart(); }
-    swans.reset(); balloons?.reset(); tomatoes.reset(); golf.reset(); brawl.reset(); pols.reset(); bank.reset(); SP.reset(); PQ.reset(); BT.reset(); vm.visible = true; enemies.length = 0; P.length = 0; tracers.length = 0;
+    swans.reset(); balloons?.reset(); tomatoes.reset(); golf.reset(); brawl.reset(); pols.reset(); bank.reset(); SP.reset(); PQ.reset(); BT.reset(); VO.reset(); vm.visible = true; enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; boostT = 0; boostHud(); hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
@@ -2123,6 +2140,12 @@ export function startShooter(V3, app) {
       if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
       return;
     }
+    if (mode === "volcano") {            // the eruption's cinematic: volcano.js has the camera; the villains wait
+      VO.cineTick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); stepArrows(dt); updateSigns(dt); turnArrows();
+      if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
+      if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
+      return;
+    }
     if (mode === "dung") {               // on your back in the Bois de la Bâtie: batie.js has the camera
       BT.dungTick(dt, now); placeEnemies(now); stepParticles(dt); stepTracers(dt); stepArrows(dt); updateSigns(dt); turnArrows();
       if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); }
@@ -2197,8 +2220,8 @@ export function startShooter(V3, app) {
     placeEnemies(now);
     bank.update(live, now);               // hides itself in 1840
     SP.update(live, now);                 // both eras
-    if (!past) { swans.update(live, now); balloons?.update(live, now); tomatoes.update(live, now); golf.update(live, now); brawl.update(live, now); pols.update(live, now); PQ.update(live, now); BT.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
-    else { PQ.hide(); BT.hide(); }
+    if (!past) { swans.update(live, now); balloons?.update(live, now); tomatoes.update(live, now); golf.update(live, now); brawl.update(live, now); pols.update(live, now); PQ.update(live, now); BT.update(live, now); VO.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
+    else { PQ.hide(); BT.hide(); VO.hide(); }
     if (past && live && pl.hp < 100 && OG.fountain(pl.x, pl.z, now)) {      // 1840: the fountains heal
       pl.hp = Math.min(100, pl.hp + 25); sfx.gulp(); flash(PAL.teal, 0.3); banner("SANTE!", "+25 · L'EAU DE LA FONTAINE", 1500); hud();
     }
@@ -2238,7 +2261,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, brawl: brawl.debug, tomatoes, golf: golf.debug, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, soup: SP.debug, pq: PQ.debug, bt: BT.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, brawl: brawl.debug, tomatoes, golf: golf.debug, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, soup: SP.debug, pq: PQ.debug, bt: BT.debug, vo: VO.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -2261,7 +2284,7 @@ export function startShooter(V3, app) {
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
-    swans.dispose(); balloons?.dispose(); tomatoes.dispose(); golf.dispose(); brawl.dispose(); pols.dispose(); bank.dispose(); SP.dispose(); PQ.dispose(); BT.dispose(); HAND.dispose();
+    swans.dispose(); balloons?.dispose(); tomatoes.dispose(); golf.dispose(); brawl.dispose(); pols.dispose(); bank.dispose(); SP.dispose(); PQ.dispose(); BT.dispose(); VO.dispose(); HAND.dispose();
     for (const m of mats) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);

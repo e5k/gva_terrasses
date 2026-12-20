@@ -383,3 +383,22 @@ come to see after a break, and shout a line (`SHOUT`). Points: window 1, top flo
 resident 5 (BIRDIE), head 10 (HOLE IN ONE), every 5 scoring balls in a row +10 (ALBATROS); end bonus 1 per window, CLUB
 D'OR / D'ARGENT / DE BRONZE (>=25 / >=12 / less). Windows are repaired when a round starts. Villains paused during the round.
 Debug: `__shoot.golf` (enter, leave, hit(power), home, wins, facades, people, appear(win, delay), timeLeft, broke, left).
+## Volcano at rue des Maraîchers (2026-12-20, branch volcano)
+`web/volcano.js` (shooter, hooks in shooter.js next to the Bâtie's): a switch box "VOLCAN / NE PAS TOUCHER" on the façade of
+rue des Maraîchers 13 (SITG CAD_ADRESSE 2499463.49/1117217.60; placed on the nearest wall at run time). Walk into it: mode
+"volcano" (cinematic, volcano.js owns the camera, letterbox): shaking and steam 0-3 s, the park's trees within the cone go
+(`X.cutTrees`, new in view3d's forest: `cut(test)` / `cut(null)`), a scoria cone grows 2.8-8 s in the park ~75 m north (vent
+LV95 2499435/1117288; crater floor 10 m, rim 15 m at r 8, base r 26 ≈ 30-33° flanks), eruption at 7.6 s. Later pulls toggle it
+off/on (short 4.5 s cinematic). The cone is stamped into the walk grid with its height per cell (`setCell` in shooter.js also
+updates the coarse pass grid); new game / quit put cells and trees back.
+- Plume: GPU points, closed form like jet3d.js. z = Ht (1 − e^(−a/13))^1.5 (Ht ≈ 1.6 km), radius 3.5 + 0.15 z, drift with the
+  Jet d'eau's wind (uWind / 1.3) growing x3 to the top, umbrella spreading past 85 % of Ht, 30 % of particles fall out
+  (1.5-6.5 m/s) downwind. Sprites are lit puffs; glow from the vent at night. Ash falls on you downwind (`ashFall`).
+- Lightning: LineSegments2 bolts (45 % small vent discharges, the rest in the plume), the plume flashes near them, thunder
+  delayed by distance / 343. Pyroclasts: additive GPU ballistics from the crater. Bombs: CPU, land within ~60 m, 18 HP.
+- Lava: two flows from the 24 boccas round the foot whose traced path ends furthest away (smoothed slope + push off the cone
+  + inertia, deflected by buildings, never back over itself), ribbon mesh revealed up to `front` (2.2 m/s, slowing), a'a crust
+  shader with drifting plates, glowing cracks and an incandescent front. Hot lava burns (32 HP/s, pushes you off), melts
+  villains, burns trees. Stopped flows cool over 45 s and stay (max 6).
+- Debug `?mode=shoot&debug` -> `__shoot.vo`: at(t) freezes the cinematic clock (headless frames are slow), skip(), pull(),
+  advance(m), makeBolt(hold), launchBomb(), trace(a), flows, state.

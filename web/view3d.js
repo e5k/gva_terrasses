@@ -473,6 +473,7 @@ export async function create(container, opts) {
       const group = new THREE.Group(); scene.add(group);
       const o = new THREE.Object3D(), col = new THREE.Color();
       let season = null, low = false, cropC = null;
+      const gone = new Set();                     // trees taken away by the shooter (buried under the volcano, burnt by lava)
       for (const ch of chunks) {
         if (!ch.ids.length) continue;
         for (const name of Object.keys(G)) {
@@ -495,6 +496,7 @@ export async function create(container, opts) {
           m.setMatrixAt(k, o.matrix); if (c) m.setColorAt(k, c);
         };
         for (const i of ch.ids) {
+          if (gone.has(i)) continue;
           const [x, z, g, h, r, hb, tr, k] = TR.slice(i * 8, i * 8 + 8), shape = k % 3, ever = k >= 3, ch2 = h - hb;
           put("trunk", i, x, g - 0.5, z, tr, hb + 0.5 + ch2 * (shape === 1 ? 0.5 : 0.3), tr);
           if (!ever && season.bare) {
@@ -537,6 +539,14 @@ export async function create(container, opts) {
           lod();
         },
         lod, setLow(on) { low = on; lod(); }, crop(c) { cropC = c; lod(); },
+        // take away the trees for which test(x, z, crown r) is true (cut(null): all back); returns how many went
+        cut(test) {
+          const redo = new Set();
+          if (!test) { for (const ch of chunks) if (ch.ids.some(i => gone.has(i))) redo.add(ch); gone.clear(); }
+          else for (const ch of chunks) for (const i of ch.ids) if (!gone.has(i) && test(TR[i * 8], TR[i * 8 + 1], TR[i * 8 + 4])) { gone.add(i); redo.add(ch); }
+          if (season) { for (const ch of redo) fill(ch); lod(); }
+          return redo.size;
+        },
         dispose() { for (const g of Object.values(G)) g.forEach(x => x.dispose()); },
       };
     }
@@ -1062,6 +1072,8 @@ export async function create(container, opts) {
       shadowSize(n) { if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
       // low-poly tree crowns (street level: trees were 60 % of the triangles)
       lowTrees(on) { lite.forest?.setLow(on); },
+      // take trees away (the volcano in the shooter): cutTrees((x, z, r) => bool), cutTrees(null) puts them all back
+      cutTrees(test) { return lite.forest?.cut(test) || 0; },
       // whole-screen colour flash, done in the ink pass (a CSS overlay over the canvas costs frames)
       flash(color, a) { if (color != null) inkMat.uniforms.tint.value.set(color); inkMat.uniforms.tintA.value = a; },
       terrace(i) { const t = T3[i]; return t && new THREE.Vector3(t.c[0], T[i].y, t.c[1]); },
