@@ -103,9 +103,12 @@ export async function create(container, opts) {
   const hAt = (c, r) => inNat(c, r) ? NAT.ground[(r + NAT.rows) * NAT.w + c - NAT.c0] / 100
     : Z[Math.min(H - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, c))] * sc;
   const scenePos = (lon, lat) => { const [e, n] = toLV95(lon, lat); return [e - meta.x0, meta.y0 - n]; };
-  const groundAt0 = LITE ? (x, z) => {    // bilinear on the smooth ground grid
+  const groundAt0 = LITE ? (x, z) => {    // on the drawn ground triangles (cells split from (c+1, r) to (c, r+1)), not
+    // bilinear: on steep ground the two differ by up to a metre, and villains sank into it or floated above it
     const fx = x / R - 0.5, fz = z / R - 0.5, c = Math.floor(fx), r = Math.floor(fz), u = fx - c, v = fz - r;
-    return (hAt(c, r) * (1 - u) + hAt(c + 1, r) * u) * (1 - v) + (hAt(c, r + 1) * (1 - u) + hAt(c + 1, r + 1) * u) * v;
+    const h10 = hAt(c + 1, r), h01 = hAt(c, r + 1);
+    if (u + v <= 1) { const h00 = hAt(c, r); return h00 + u * (h10 - h00) + v * (h01 - h00); }
+    const h11 = hAt(c + 1, r + 1); return h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
   } : (x, z) => {   // lowest surface around (x,z): ground under trees/awnings
     let m = Infinity; const c = Math.floor(x), r = Math.floor(z);
     for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) m = Math.min(m, hAt(c + dc, r + dr));
@@ -265,7 +268,8 @@ export async function create(container, opts) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const c = Math.min(W - 1, c0 + i * step), r = Math.min(H - 1, r0 + j * step), k = (j * n + i) * 3;
       let h = Z[r * W + c] * sc;
-      if (step > 1) for (let dr = 0; dr < step && r + dr < H; dr++) for (let dc = 0; dc < step && c + dc < W; dc++) h = Math.max(h, Z[(r + dr) * W + c + dc] * sc);
+      // LiDAR: coarse tiles keep the highest cell (roofs); lite: point samples, so a coarse tile stays on groundAt
+      if (step > 1 && !LITE) for (let dr = 0; dr < step && r + dr < H; dr++) for (let dc = 0; dc < step && c + dc < W; dc++) h = Math.max(h, Z[(r + dr) * W + c + dc] * sc);
       pos[k] = (c + 0.5) * R; pos[k + 1] = park && !era ? park.sink(pos[k], pos[k + 2] = (r + 0.5) * R, h) : h; pos[k + 2] = (r + 0.5) * R;
       const cc = CLS[CL[r * W + c]] || CLS[0];
       col[k] = cc[0]; col[k + 1] = cc[1]; col[k + 2] = cc[2];
@@ -298,7 +302,10 @@ export async function create(container, opts) {
     for (const x of tiles) {
       if (x.fixed) continue;
       const dist = Math.hypot(x.cx - t.x, x.cz - t.z);
-      const want = LITE ? (dist < (game ? 450 : mid) ? 1 : 2) : dist < near ? 1 : dist < mid ? 2 : 4;
+      // game: tiles are 1 km wide, so go by the gap between the camera and the tile's edge, not its centre (the tile
+      // under the player was often coarse, its ground metres off the one the player and villains stand on)
+      const gap = game ? Math.hypot(Math.max(0, Math.abs(camera.position.x - x.cx) - TILE * R / 2), Math.max(0, Math.abs(camera.position.z - x.cz) - TILE * R / 2)) : 0;
+      const want = LITE ? ((game ? gap < 450 : dist < mid) ? 1 : 2) : dist < near ? 1 : dist < mid ? 2 : 4;
       if (want !== x.lod) lodQueue.push([dist, x, want]);
     }
     lodQueue.sort((a, b) => a[0] - b[0]);
