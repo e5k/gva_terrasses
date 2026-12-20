@@ -367,3 +367,19 @@ touch). They walk a BFS field from the circle (soup.js, 2 m cells on the shooter
 hop for joy (`e.trance`). She throws every 2.2 s while one is inside (8 ladles max): the soup flies 0.85 s, the splash kills
 everything within R + 0.5 (you too lose 10 HP if you stand in it). Bonus +2/kill at the end, x3 for 3+ in one splash.
 Bait gone after, back home 25 s later. Debug: `__shoot.soup` (lure, site(), grab(i), teleport('circle'|i), startLure, endLure, throwSoup).
+
+## Golf on the quai Gustave-Ador (2026-12-20, branch quai-golf)
+`web/golf.js` (shooter side game, hooks next to the tomatoes'): a fictional "GOLF CLUB DU QUAI" (canvas board, "MEMBRES
+SEULEMENT") left a tee mat, a bag and a bucket of balls on the lakefront promenade (on the quai road, past the row of plane trees), 25 m out from n° 28 (LV95 2501165/1117935,
+lake normal (-0.553, -0.833) in scene axes). Windows are laid out at run time on the lake-facing walls of the blocks along the
+quai (`G.blocks`: edges whose outward normal is within ~37° of the lake direction, 15-80 m behind the tee, ±120 m along it,
+nothing solid 2-22 m in front): ground floor 4.2 m, 3.1 m floors, 1.25 x 1.8 m windows every ~2.9 m (~320 windows on 8
+walls). Two InstancedMeshes (whole / broken with curtains and shards), swapped by scaling the instance to zero.
+Walking onto the mat starts a 90 s round with 40 balls: hold = wind-up (power fills in 1.1 s), release = swing; the ball
+leaves along the camera direction + 0.12 rad loft at 12-48 m/s. Ball vs walls: each façade is a plane (`s` sign change), a
+window rect breaks it, a wall bounces it; other solids knock it back; ground bounces then rolls. Residents (fictional,
+`RICH` with polParts + monocle / champagne flute / cigar / fur collar) lean out of a window in view every 2.5-5.5 s, or
+come to see after a break, and shout a line (`SHOUT`). Points: window 1, top floor 2 (PENTHOUSE), through a broken window 1,
+resident 5 (BIRDIE), head 10 (HOLE IN ONE), every 5 scoring balls in a row +10 (ALBATROS); end bonus 1 per window, CLUB
+D'OR / D'ARGENT / DE BRONZE (>=25 / >=12 / less). Windows are repaired when a round starts. Villains paused during the round.
+Debug: `__shoot.golf` (enter, leave, hit(power), home, wins, facades, people, appear(win, delay), timeLeft, broke, left).
