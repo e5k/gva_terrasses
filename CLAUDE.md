@@ -326,3 +326,11 @@ max 8), a funny line per hit (`LINES`, `FACE`, `GLASSES`, `PRES`); a second hit 
 TOMATE D'OR / D'ARGENT / DE BRONZE (>=10 / >=5 / less). Villains paused during the round.
 `politicians.js` now exports `polParts(THREE, R)` (shared models; new options sash / chain / cape) and `ROSTER`.
 Debug: `__shoot.tomatoes.debug` (enter, leave, throw(power), deps, pres, usher, door, ends, comeOut, timeLeft, sauced).
+
+## Pâquis walkers (2026-12-20, branch paquis-walkers)
+`web/paquis.js`: 7 cartoon sex workers (5 on touch) in winter street clothes wait on corners within 105 m of scene
+(2030, 1170) (rue de Berne x rue de Zurich), pace a few metres, smoke, and call out when you pass. Not a side game: the
+Nazis keep roaming. Any attempt to shoot one counts (pistol ray `PQ.shotAt`, jet ray, amp cone / power chord / melee via
+`PQ.blast(test)`; 1.6 s between counts): 1st and 2nd = warning banners, 3rd = mode "mobbed" (paquis.js owns the camera:
+they run in, pile on you, you end up on the ground) and `over(why)` shows "CA T'APPRENDRA A NOUS RESPECTER!".
+Warnings reset with a new game. Debug: `__shoot.pq` (ws, warns(), offence(i)).
