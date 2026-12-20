@@ -69,7 +69,7 @@ export function makeGolf(G) {
       const tx = (x1 - x0) / L, tz = (z1 - z0) / L; let nx = tz, nz = -tx;
       const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
       if (inside(r, mx + nx * 0.4, mz + nz * 0.4)) { nx = -nx; nz = -nz; }
-      if (nx * LN[0] + nz * LN[1] < 0.8) continue;
+      if (nx * LN[0] + nz * LN[1] < 0.8 || Math.hypot(mx - hx, mz - hz) > 85) continue;   // further along the quai, the corners in between hide them
       const g = G.groundAt(mx, mz);
       let open = true; for (let d = 2; d < 22 && open; d += 1) for (const f of [0.2, 0.5, 0.8]) if (G.solid(x0 + (x1 - x0) * f + nx * d, z0 + (z1 - z0) * f + nz * d, g + 8)) { open = false; break; }
       if (!open) continue;
@@ -324,6 +324,15 @@ export function makeGolf(G) {
     G.sfx.fanfare?.(); scored(b);
     if (p.w && !p.w.broken) { shatter(p.w); broke++; }
   }
+  // the walk grid rasterises the blocks in whole metres, so its wall cells stick out up to ~0.6 m in front of the drawn
+  // façade: right in front of one, only the façade plane decides (window or wall), not the grid
+  function nearFacade(b) {
+    for (const f of facades) {
+      const sd = (b.x - f.x0) * f.nx + (b.z - f.z0) * f.nz; if (sd < -0.2 || sd > 1.2) continue;
+      const u = (b.x - f.x0) * f.tx + (b.z - f.z0) * f.tz; if (u > -0.5 && u < f.L + 0.5 && b.y < f.top + 0.5) return true;
+    }
+    return false;
+  }
   function stepBalls(dt) {
     for (let k = balls.length - 1; k >= 0; k--) {
       const b = balls[k]; b.t += dt;
@@ -341,7 +350,7 @@ export function makeGolf(G) {
           if (!(was > 0.02 && sd <= 0.02)) continue;
           const u = (b.x - f.x0) * f.tx + (b.z - f.z0) * f.tz;
           if (u < 0 || u > f.L || b.y < f.g - 1 || b.y > f.top) continue;
-          const w = f.wins.find(o => Math.abs(u - o.u) < WIN_W / 2 + 0.05 && b.y > o.y0 - 0.05 && b.y < o.y0 + WIN_H + 0.05);
+          const w = f.wins.find(o => Math.abs(u - o.u) < WIN_W / 2 + 0.3 && b.y > o.y0 - 0.3 && b.y < o.y0 + WIN_H + 0.3);   // the frame and a little round it count
           if (w) { hitWindow(b, w); done = true; break; }
           // a wall: bounce back off it
           const vn = b.vx * f.nx + b.vz * f.nz; b.vx -= 1.5 * vn * f.nx; b.vz -= 1.5 * vn * f.nz; b.vx *= 0.7; b.vz *= 0.7; b.vy *= 0.7;
@@ -353,7 +362,7 @@ export function makeGolf(G) {
           b.y = g + 0.045;
           if (b.vy < -1.5) { b.vy = -b.vy * 0.42; b.vx *= 0.75; b.vz *= 0.75; tick(b.x, b.z, clamp(-b.vy / 6, 0.2, 1)); }
           else { b.vy = 0; b.vx *= Math.max(0, 1 - h * 2.5); b.vz *= Math.max(0, 1 - h * 2.5); if (Math.hypot(b.vx, b.vz) < 0.3) { b.rest = 1.5; done = true; } }
-        } else if (G.solid(b.x, b.z, b.y)) {                              // another wall, a kiosk, a tree: knock back
+        } else if (G.solid(b.x, b.z, b.y) && !nearFacade(b)) {           // another wall, a kiosk, a tree: knock back
           b.x = px; b.y = py; b.z = pz; b.vx *= -0.4; b.vz *= -0.4; thunk(b.x, b.z, 0.7);
         }
       }
@@ -431,7 +440,7 @@ export function makeGolf(G) {
     },
     warm(M0) { ballMesh.count = 1; ballMesh.setMatrixAt(0, M0); ballMesh.instanceMatrix.needsUpdate = true; },
     unwarm() { ballMesh.count = 0; },
-    debug: { enter, leave, hit: p => hitBall(p), home, wins, facades, people, appear, balls, repairAll,
+    debug: { enter, leave, hit: p => hitBall(p), step: stepBalls, home, wins, facades, people, appear, balls, repairAll,
       get timeLeft() { return timeLeft; }, set timeLeft(v) { timeLeft = v; }, get broke() { return broke; }, get left() { return left; } },
     dispose() {
       for (const o of [teeMesh, winMesh, brkMesh, ballMesh]) { scene.remove(o); o.dispose?.(); }

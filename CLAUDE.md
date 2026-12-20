@@ -372,7 +372,7 @@ Bait gone after, back home 25 s later. Debug: `__shoot.soup` (lure, site(), grab
 `web/golf.js` (shooter side game, hooks next to the tomatoes'): a fictional "GOLF CLUB DU QUAI" (canvas board, "MEMBRES
 SEULEMENT") left a tee mat, a bag and a bucket of balls on the lakefront promenade (on the quai road, past the row of plane trees), 25 m out from n° 28 (LV95 2501165/1117935,
 lake normal (-0.553, -0.833) in scene axes). Windows are laid out at run time on the lake-facing walls of the blocks along the
-quai (`G.blocks`: edges whose outward normal is within ~37° of the lake direction, 15-80 m behind the tee, ±120 m along it,
+quai (`G.blocks`: edges whose outward normal is within ~37° of the lake direction, 15-80 m behind the tee, midpoint within 85 m,
 nothing solid 2-22 m in front): ground floor 4.2 m, 3.1 m floors, 1.25 x 1.8 m windows every ~2.9 m (~320 windows on 8
 walls). Two InstancedMeshes (whole / broken with curtains and shards), swapped by scaling the instance to zero.
 Walking onto the mat starts a 90 s round with 40 balls: hold = wind-up (power fills in 1.1 s), release = swing; the ball
@@ -383,6 +383,11 @@ come to see after a break, and shout a line (`SHOUT`). Points: window 1, top flo
 resident 5 (BIRDIE), head 10 (HOLE IN ONE), every 5 scoring balls in a row +10 (ALBATROS); end bonus 1 per window, CLUB
 D'OR / D'ARGENT / DE BRONZE (>=25 / >=12 / less). Windows are repaired when a round starts. Villains paused during the round.
 Debug: `__shoot.golf` (enter, leave, hit(power), home, wins, facades, people, appear(win, delay), timeLeft, broke, left).
+Ball vs grid: the walk grid's wall cells stick out up to ~0.6 m in front of the drawn façades (127 of 317 windows had a solid
+cell 5 cm in front), so within 1.2 m in front of a façade only the façade plane counts (`nearFacade`). Window hits count
+0.3 m round the frame. `__shoot.golf.step(dt)` steps the balls without rendering (headless test: every window with a
+lobbed line from the tee breaks).
+
 ## Volcano at rue des Maraîchers (2026-12-20, branch volcano)
 `web/volcano.js` (shooter, hooks in shooter.js next to the Bâtie's): a switch box "VOLCAN / NE PAS TOUCHER" on the façade of
 rue des Maraîchers 13 (SITG CAD_ADRESSE 2499463.49/1117217.60; placed on the nearest wall at run time). Walk into it: mode
