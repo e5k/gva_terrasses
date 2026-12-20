@@ -296,3 +296,19 @@ Villains only exist in the present; in 1840 the 127 Céard fountains heal +25 (e
   `lift` (2.5 m); view3d.js `prisms()` drapes such tops over the ground. `python tools/oldgeneva.py --fit` re-seats an existing
   file. The covered way ("covert") is now a walkable grass bank (not extruded, not in the walk grid). Saint-Pierre and the
   Reformation Wall are solid in 1840 too (`pastSolid()` -> makeOldGeneva `solid`).
+
+## Banking district: bankers + Operation Lingots (2026-12-20, branch bank-heist)
+Inside the street shooter, rue de la Corraterie / Place de Bel-Air. `web/bank.js` (self-contained, its CSS injected
+from the file), all fictional ("BANQUE DISCRETION & FILS, DEPUIS 1891"), no real bank or person.
+- Bankers: 7 rigs (5 on touch), men and women, pinstripe suits, some bowler hats, briefcases; roam 125 m round scene
+  (1762, 2025). A pistol shot bursts the briefcase into banknotes (+100 AMENDE, a line about banking secrecy, they flee;
+  a new briefcase after 25-40 s). The shot stops at the banker (pistol code in shooter.js: `bank.shotAt` after `rayEnemy`).
+- Operation Lingots: the vault (round door, brass plate) is on the west façade of the Corraterie, found at run time by
+  walking west from scene (1760.75, 2044) to the first building cell; pallet of 12 gold bars 2.6 m out. Walking onto the
+  pallet starts a 240 s round: carry 3 bars max (each -15 % speed, `bank.speedK` in walkPlayer) to the RESTITUTION van at
+  Place de Bel-Air (~98 m). +5 villains wanted while it runs (`bank.extra`). A Nazi hit can knock a bar out of your hands
+  (melee always, shots 30 %), loose bars are picked up by walking over them. Bankers within 42 m chase you (3 at a time)
+  and take a bar back to the pallet; shoot one carrying a bar and he drops it. Win = 12 in the van (+3000 + time bonus,
+  full health); KO = gold back to the vault, you wake behind the van at 30 HP (hook in `hurt`); time out / leaving 280 m
+  ends it. Vault refills 20 s later once you are 12 m off. Hidden in 1840.
+- Debug: `?mode=shoot&debug` -> `__shoot.bank` (bankers, heist, loose, start, end, ko, teleport('pallet'|'van')).

@@ -13,6 +13,7 @@ import { makeBalloons } from "./balloons.js";
 import { createStargaze } from "./stargaze.js";
 import { createJetLaunch } from "./jetlaunch.js";
 import { makePoliticians } from "./politicians.js";
+import { makeBank } from "./bank.js";
 import { CHAIR_LEGS } from "./nations.js";
 import { startTimecar } from "./timecar.js";
 import { loadOldGeneva, makeOldGeneva } from "./oldgeneva.js";
@@ -940,7 +941,7 @@ export function startShooter(V3, app) {
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
-    if (!past) { swans.dots(dot); balloons?.dots(dot); pols.dots(dot); JL.mapDot(dot); }
+    if (!past) { swans.dots(dot); balloons?.dots(dot); pols.dots(dot); bank.dots(dot); JL.mapDot(dot); }
     if (!past && SN.ok && !perch && Math.hypot(SN.x - pl.x, SN.z - pl.z) < 200) dot(SN.x, SN.z, "#f5e9cf", 4);
     SG.mapDot(dot);
     if (car) {                          // the car: always on the map, pinned to its edge when far
@@ -961,6 +962,7 @@ export function startShooter(V3, app) {
   ];
   if (X.reform) PLACES.push(["BALLONS", 1968.75, 2400, "#edb957"]);
   if (NAT) PLACES.push(["POLITICIENS", NAT.chair[0], NAT.chair[1], "#b8d4a0"]);
+  PLACES.push(["LINGOTS", 1755, 2044, "#edb957"]);
   let gates = null;                      // 1840: the three gates, from the fortification parts
   function pastPlaces() {
     if (!gates && oldData) {
@@ -1256,6 +1258,12 @@ export function startShooter(V3, app) {
   // Place des Nations (politicians.js): delegates strolling round the Broken Chair, immune to bullets, not to slaps
   const pols = makePoliticians({ THREE, scene, vox, toon, rnd, clamp, pl, NAT, free, surfaceAt, emit, noise, tone, pop, banner,
     touch: TOUCH, audioIO: () => audio() && { ac, master }, yaw: () => yaw, mode: () => mode, addScore: n => { score += n; hud(); } });
+  // the banking district (bank.js): bankers with briefcases of dirty money on the Corraterie, and Operation Lingots,
+  // the gold of a fictional bank's vault to carry to a restitution van at Place de Bel-Air
+  const bank = makeBank({ THREE, scene, camera, vox, toon, rnd, clamp, pl, el, code, free, reachAt, standSpot, groundAt, surfaceAt, emit, noise, tone, pop, banner, flash, hud, sfx,
+    touch: TOUCH, yaw: () => yaw, mode: () => mode, past: () => past, score: () => score, busy: () => swans.active || balloons?.active || !!perch,
+    addScore: n => { score += n; hud(); }, heal: n => { pl.hp = Math.min(100, pl.hp + n); hud(); }, setHp: n => { pl.hp = n; hud(); },
+    place: (x, z, a) => { pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; } });
 
   // the time-travel car (timecar.js) on the Plaine de Plainpalais, and Geneva in 1840 (oldgeneva.js)
   let past = false, OG = null, oldData = null;
@@ -1505,7 +1513,8 @@ export function startShooter(V3, app) {
   function hurt(dmg, from) {
     if (mode !== "play") return;
     pl.hp = Math.max(0, pl.hp - dmg); pl.shake = 0.25; flash(0xff2a1a, 0.38); sfx.hurt(); hud();
-    if (pl.hp <= 0) { if (swans.active) swans.knockout(); else over(); }
+    bank.hurt(dmg, from);
+    if (pl.hp <= 0) { if (swans.active) swans.knockout(); else if (bank.active) bank.knockout(); else over(); }
   }
   function damage(e, d, kx = 0, kz = 0, stun = 0) {
     e.hp -= d; e.hitT = 0.12; e.kx += kx; e.kz += kz; e.stun = Math.max(e.stun, stun); e.see = true; e.patrol = 0;
@@ -1577,8 +1586,9 @@ export function startShooter(V3, app) {
     if (weapon === "pistol") {
       if (coolT > 0 || !firing) return;
       coolT = WEAPONS.pistol.cool; recoil = 1; showFlash(); sfx.pistol();
-      const w0 = wallHit(ro, fwd, 220), ip = pols.shotAt(ro, fwd, w0), wt = ip || w0, h = rayEnemy(ro, fwd, wt);
-      if (ip && !h) { /* bounced off a politician */ } else if (h) {
+      const w0 = wallHit(ro, fwd, 220), ip = pols.shotAt(ro, fwd, w0), wt = ip || w0, h0 = rayEnemy(ro, fwd, wt);
+      const ib = bank.shotAt(ro, fwd, h0 ? h0.t : wt), h = ib ? null : h0;      // a banker in front catches it (his briefcase bursts)
+      if ((ip || ib) && !h) { /* bounced off a politician, or hit a banker */ } else if (h) {
         const p = ro.clone().addScaledVector(fwd, h.t);
         for (let k = 0; k < 10; k++) { const [a, b, c] = sph(); emit(p.x, p.y, p.z, a * 3, b * 3 + 1, c * 3, h.head ? 0xffffff : 0xff6a3a, 0.4); }
         damage(h.e, h.head ? 2 : 1, fwd.x * 1.5, fwd.z * 1.5);
@@ -1923,7 +1933,7 @@ export function startShooter(V3, app) {
       for (const c of cups) c.back = 0;
     }
     if (perch) { perchOff(); if (mode !== "over") toStart(); }
-    swans.reset(); balloons?.reset(); pols.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
+    swans.reset(); balloons?.reset(); pols.reset(); bank.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; boostT = 0; boostHud(); hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
@@ -1990,7 +2000,7 @@ export function startShooter(V3, app) {
     const L = Math.hypot(mx, mz);
     pl.moving = L > 0 ? 1 : 0;
     if (!L) return;
-    const run = KEYS.run || Math.hypot(stick.x, stick.y) > 0.92, v = (run ? RUN : WALK) * (boostT > 0 ? BOOST.k : 1) * dt * Math.min(1, L) / L; mx *= v; mz *= v;
+    const run = KEYS.run || Math.hypot(stick.x, stick.y) > 0.92, v = (run ? RUN : WALK) * (boostT > 0 ? BOOST.k : 1) * bank.speedK * dt * Math.min(1, L) / L; mx *= v; mz *= v;
     const ok = (x, z) => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (!free(x + Math.cos(a) * BODY_R, z + Math.sin(a) * BODY_R)) return false; } return true; };
     const n = Math.max(1, Math.ceil(Math.hypot(mx, mz) / 0.4)); mx /= n; mz /= n;   // short steps so a coffee sprint can't skip through a wall
     for (let i = 0; i < n; i++) {
@@ -2081,7 +2091,7 @@ export function startShooter(V3, app) {
       playT += dt;
       const lvl = 1 + Math.floor(kills / 8);
       if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? (past ? "LE CAPITAINE ROMPT LES RANGS!" : "LE CHEF ROMPT LES RANGS!") : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
-      const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45));
+      const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45) + bank.extra);   // more of them while you carry the gold
       if (!swans.active && !balloons?.active && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
@@ -2097,6 +2107,7 @@ export function startShooter(V3, app) {
       } else e.bestT = 0;
     }
     placeEnemies(now);
+    bank.update(live, now);               // hides itself in 1840
     if (!past) { swans.update(live, now); balloons?.update(live, now); pols.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
     else if (live && pl.hp < 100 && OG.fountain(pl.x, pl.z, now)) {      // 1840: the fountains heal
       pl.hp = Math.min(100, pl.hp + 25); sfx.gulp(); flash(PAL.teal, 0.3); banner("SANTE!", "+25 · L'EAU DE LA FONTAINE", 1500); hud();
@@ -2129,7 +2140,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -2152,7 +2163,7 @@ export function startShooter(V3, app) {
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
-    swans.dispose(); balloons?.dispose(); pols.dispose(); HAND.dispose();
+    swans.dispose(); balloons?.dispose(); pols.dispose(); bank.dispose(); HAND.dispose();
     for (const m of mats) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);
