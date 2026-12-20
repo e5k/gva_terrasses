@@ -416,3 +416,18 @@ snaps. 1.8 s in the red with it = PLOUF (25 HP). Pike and catfish are kissed on 
 blushes) and released. Win = ROI DU RHONE (+3000, leftover perch +100 each, full health). Walking >10 m from the railing
 with perch in the bucket eats them (FILETS DE PERCHE, +25 HP each). No warden (Seb). Villains don't spawn while fishing.
 Debug: `__shoot.fish` (enter, leave, st, fish, T, clonk, hold(v), set({perch, got3, pike}), bite, castNow).
+
+## Spitting from the Tour de la RTS (2026-12-20, branch rts-spit)
+`web/spit.js` (shooter side game, hooks next to the tomatoes'): the tower is found at run time in `X.blocks` (the > 45 m block
+round LV95 2499438/1116948, 64.5 m, scene ~1188/2802); the face whose outward normal is nearest `FACE_DIR` (south-west, over the
+forecourt) holds a steel lift door at its foot and a parapet on the roof. Walking up to the door: a 3.6 s glass-lift ride up the
+outside of the façade (mode "lift", spit.js owns the camera, shooter calls `spit.tick(dt)` first), then mode "play" with
+`spit.top`: no walking (`spitLook` clamps yaw ±1.3 rad round the face normal, pitch down to -1.52), FOV 46 (Z / right click /
+wheel / ARME: 22). Walkers come along lanes parallel to the face 3-22 m out (longest free run of the walk grid within ±32 m).
+Spitting: the gob is aimed to land where the crosshair meets the ground in still air (`launch` solves the speed for the fall
+time, linear drag `DRAG` towards the wind), then a random 0.4-2.2 m/s wind drifts it; a green ring shows the real landing
+(`predict`). Hold = bigger gob (larger hit radius). The tower's own face is ignored by the wall test (`wallAt`: the 1 m walk grid
+sticks out of the drawn façade). Points: body 1, head 2, Nazi x3, reporter x2, tourist photographing the tower hit in the face x3,
+umbrella = blocked, municipal police -3. 3 hits in a row load a GLAIRE (hits everyone within 2.1 m, +5 each +10). 60 s round,
+end title LAMA D'OR / D'ARGENT / DE BRONZE, E / DESCENDRE to stop early. Villains don't spawn while `spit.active`.
+Debug: `__shoot.spit` (enter, leave, spit(power), landingFor(yaw, pitch, power), pool, lanes, door, EYE, face, wind([x, z]), glaire).
