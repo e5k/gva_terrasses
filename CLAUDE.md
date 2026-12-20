@@ -345,3 +345,12 @@ head x1.5 points). Hooligans have 3 HP (capo 10); KO = flat on their back with s
 back in through the doors. Punch 7 (capo 12), beer can 5. Win = VICTOIRE AUX VERNETS (+ full health, +20 per break);
 0 HP = PENALITE DE MATCH (moved ~20 m away, 25 HP); > 60 m away = FORFAIT. Villains don't spawn during the fight.
 Debug: `__shoot.brawl` (enter, leave, hit, slap, swing, startPeriod, crew, rigs).
+
+## Bois de la Bâtie animals (2026-12-20, branch bois-batie)
+`web/batie.js`: the animal park's residents roam within 80 m of scene (285, 2560) (plateau east of the pond): 3 does,
+2 boars, 2 peacocks (the fan opens now and then), 3 rabbits (7 animals on touch). Not targets: every weapon goes through
+`BT.shotAt` / `BT.blast` (shooter's `noHarm` covers the Pâquis walkers too); a hit stops the shot, "AUCUN EFFET".
+3rd try (1 s between counts) = mode "dung": they run in and circle you, the boar shoves you on your back, then each one
+turns its rear to you and farts / pees / poos (particles lobbed 1 m in front of the camera + a pixel canvas over the view
+for splats and tint). No damage: banner "DIGNITE: 0%", you get up, then 40 s of flies, smell and fading splats.
+Counter resets after the attack and with a new game. Debug: `__shoot.bt` (as, tries(), attempt(i), dung(), stink(), mess()).
