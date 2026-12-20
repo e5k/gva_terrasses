@@ -10,6 +10,7 @@ import { toLV95 } from "./view3d.js";
 import { startSkate } from "./skate.js";
 import { makeSwans } from "./swans.js";
 import { makeBalloons } from "./balloons.js";
+import { makeTomatoes } from "./tomatoes.js";
 import { createStargaze } from "./stargaze.js";
 import { createJetLaunch } from "./jetlaunch.js";
 import { makePoliticians } from "./politicians.js";
@@ -941,7 +942,7 @@ export function startShooter(V3, app) {
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
-    if (!past) { swans.dots(dot); balloons?.dots(dot); pols.dots(dot); bank.dots(dot); JL.mapDot(dot); }
+    if (!past) { swans.dots(dot); balloons?.dots(dot); tomatoes.dots(dot); pols.dots(dot); bank.dots(dot); JL.mapDot(dot); }
     if (!past && SN.ok && !perch && Math.hypot(SN.x - pl.x, SN.z - pl.z) < 200) dot(SN.x, SN.z, "#f5e9cf", 4);
     SG.mapDot(dot);
     if (car) {                          // the car: always on the map, pinned to its edge when far
@@ -961,6 +962,7 @@ export function startShooter(V3, app) {
     ...COFFEE.map(c => ["CAFE " + c.where, ...ll2s(...c.ll), "#f4f1e8"]),
   ];
   if (X.reform) PLACES.push(["BALLONS", 1968.75, 2400, "#edb957"]);
+  PLACES.push(["TOMATES", ...X.lv95ToScene(2500302.5, 1117448), "#e0503a"]);
   if (NAT) PLACES.push(["POLITICIENS", NAT.chair[0], NAT.chair[1], "#b8d4a0"]);
   PLACES.push(["LINGOTS", 1755, 2044, "#edb957"]);
   let gates = null;                      // 1840: the three gates, from the fortification parts
@@ -1109,7 +1111,7 @@ export function startShooter(V3, app) {
     game: {
       pl, get mode() { return mode; }, set mode(v) { mode = v; last = 0; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); },
       get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; },
-      busy: () => swans.active || balloons?.active || past, score(n) { score += n; hud(); },
+      busy: () => swans.active || balloons?.active || tomatoes.active || past, score(n) { score += n; hud(); },
       hands(on) { vm.visible = on; flashMesh.visible = false; },
       fade(dt) { if (flashA > 0) { flashA = Math.max(0, flashA - dt * 1.6); X.flash(null, flashA); } },
       frame(dt) { stepParticles(dt); stepTracers(dt); stepArrows(dt); if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); } },
@@ -1182,7 +1184,7 @@ export function startShooter(V3, app) {
       SN.m.visible = !past;
       if (past) return false;
       SN.m.rotation.y = now / 600; SN.m.position.y = surfaceAt(SN.x, SN.z) + 0.9 + Math.sin(now / 350) * 0.15;
-      if (mode !== "play" || swans.active || balloons?.active) return false;
+      if (mode !== "play" || swans.active || balloons?.active || tomatoes.active) return false;
       const d = Math.hypot(pl.x - SN.x, pl.z - SN.z);
       if (d > 5) SN.away = true;
       if (d < 30 && Math.random() < dt * 8) emit(SN.x + rnd(-1, 1), SN.m.position.y + rnd(0, 1), SN.z + rnd(-1, 1), 0, 1.2, 0, PAL.amber, 0.8, 0, false);
@@ -1255,6 +1257,17 @@ export function startShooter(V3, app) {
     setVM(geo) { vm.geometry = geo; },
   }) : null;
 
+  // rotten tomatoes at the Hôtel de Ville (tomatoes.js): a crate in front of the Grand Conseil's door
+  const tomatoes = makeTomatoes({
+    THREE, scene, camera, vox, toon, rnd, clamp, pl, sph, emit, noise, tone, sfx, q, groundAt, surfaceAt, solid, free, nearestReach,
+    lv: (e, n) => X.lv95ToScene(e, n), touch: TOUCH, audioIO: () => audio() && { ac, master }, yaw: () => yaw,
+    mode: () => mode, firing: () => firing, score: () => score,
+    banner, pop, flash, hud, kick: k => { recoil = Math.max(recoil, k); },
+    addScore: n => { score += n; hud(); }, heal: n => { pl.hp = Math.min(100, pl.hp + n); hud(); },
+    onEnter(geo) { enemies.length = 0; firing = false; hoseOn(false); sawOn(false); swingT = 0; vm.geometry = geo; recoil = -0.6; hud(); },
+    onExit() { vm.geometry = VM[weapon]; recoil = -0.6; firing = false; hud(); },
+  });
+
   // Place des Nations (politicians.js): delegates strolling round the Broken Chair, immune to bullets, not to slaps
   const pols = makePoliticians({ THREE, scene, vox, toon, rnd, clamp, pl, NAT, free, surfaceAt, emit, noise, tone, pop, banner,
     touch: TOUCH, audioIO: () => audio() && { ac, master }, yaw: () => yaw, mode: () => mode, addScore: n => { score += n; hud(); } });
@@ -1322,7 +1335,7 @@ export function startShooter(V3, app) {
     signGroup.visible = !past; mugs.count = 0;
     for (const c of cacheMeshes) c.m.visible = !past && !c.taken;
     for (const c of cups) c.m.visible = !past;
-    skate?.show?.(!past);
+    skate?.show?.(!past); tomatoes.show(!past);
   }
   const car = X.lite && X.setEra ? startTimecar({ X, THREE, scene, camera, controls, vox, toon, PAL, emit, burst, flash, TOUCH, el,
     snd: { audio, noise, tone, noiseSrc, master: () => master },
@@ -1346,8 +1359,8 @@ export function startShooter(V3, app) {
     const n = Math.ceil(pl.hp / 10);
     q(".hp").querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k < n));
     q(".shealth").classList.toggle("low", pl.hp <= 30);
-    q(".sname").textContent = perch ? "SNIPER" : balloons?.active ? balloons.hudName : swans?.active ? `GALETS · CYGNES ${swans.wave}/3` : WEAPONS[weapon].name;
-    q(".sammo").textContent = perch ? `x${Math.round(70 / SNIPER.zooms[perch.zoom || 0])}` : balloons?.active ? balloons.hudAmmo : swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" || weapon === "guitar" ? `${Math.floor(ammo[weapon])}%` : "∞";
+    q(".sname").textContent = perch ? "SNIPER" : tomatoes.active ? tomatoes.hudName : balloons?.active ? balloons.hudName : swans?.active ? `GALETS · CYGNES ${swans.wave}/3` : WEAPONS[weapon].name;
+    q(".sammo").textContent = perch ? `x${Math.round(70 / SNIPER.zooms[perch.zoom || 0])}` : tomatoes.active ? tomatoes.hudAmmo : balloons?.active ? balloons.hudAmmo : swans?.active ? String(swans.ammo) : weapon === "amp" ? String(Math.floor(ammo.amp)) : weapon === "jet" || weapon === "saw" || weapon === "guitar" ? `${Math.floor(ammo[weapon])}%` : "∞";
     q(".sslots").querySelectorAll("i").forEach(d => { d.classList.toggle("have", have[d.dataset.w]); d.classList.toggle("on", d.dataset.w === weapon); });
   }
 
@@ -1571,6 +1584,7 @@ export function startShooter(V3, app) {
     if (mode !== "play") return;
     if (swans.active) { if (firing && !dt) swans.press(); return; }
     if (balloons?.active) { if (firing && !dt) balloons.press(); return; }
+    if (tomatoes.active) { if (firing && !dt) tomatoes.press(); return; }
     if (perch) { sniperShot(); return; }
     if (firing && coolT <= 0 && swingT <= 0 && pols.trySlap()) {   // a politician within reach: a slap, not a shot
       coolT = 0.45; slapT = 0.32; vm.geometry = HAND; recoil = 0; hoseOn(false); sawOn(false); pl.shake = 0.06; return;
@@ -1701,7 +1715,7 @@ export function startShooter(V3, app) {
   function showFlash() { flashT = 0.06; }
   function flash(col, a) { flashA = a; X.flash(col, a); }
   function setWeapon(w) {
-    if (!have[w] || w === weapon || swans?.active || balloons?.active || perch) return;
+    if (!have[w] || w === weapon || swans?.active || balloons?.active || tomatoes.active || perch) return;
     hoseOn(false); sawOn(false); swingT = 0; weapon = w; vm.geometry = VM[w]; recoil = -0.6; coolT = Math.max(coolT, 0.25); hud();
   }
 
@@ -1880,7 +1894,7 @@ export function startShooter(V3, app) {
   // weapon menu (Tab or Q): pauses the game, pick with a click or a number
   let menuOpening = false;
   function openMenu() {
-    if (swans.active || balloons?.active || perch) return;
+    if (swans.active || balloons?.active || tomatoes.active || perch) return;
     mode = "menu"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false);
     menuOpening = true; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setTimeout(() => { menuOpening = false; }, 300);
     const c = q(".scard");
@@ -1933,7 +1947,7 @@ export function startShooter(V3, app) {
       for (const c of cups) c.back = 0;
     }
     if (perch) { perchOff(); if (mode !== "over") toStart(); }
-    swans.reset(); balloons?.reset(); pols.reset(); bank.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
+    swans.reset(); balloons?.reset(); tomatoes.reset(); pols.reset(); bank.reset(); enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; boostT = 0; boostHud(); hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
@@ -1960,13 +1974,13 @@ export function startShooter(V3, app) {
     const at = camera.position.clone().addScaledVector(fwd, 8);
     const M = new THREE.Matrix4().setPosition(at);
     for (const K of Object.values(kinds)) { K.body.count = 1; K.legs.count = 1; K.body.setMatrixAt(0, M); K.legs.setMatrixAt(0, M); K.body.instanceMatrix.needsUpdate = K.legs.instanceMatrix.needsUpdate = true; }
-    mugs.count = 1; mugs.setMatrixAt(0, M); mugs.instanceMatrix.needsUpdate = true; swans.warm(M); balloons?.warm(M);
+    mugs.count = 1; mugs.setMatrixAt(0, M); mugs.instanceMatrix.needsUpdate = true; swans.warm(M); balloons?.warm(M); tomatoes.warm(M);
     emit(at.x, at.y, at.z, 0, 0, 0, 0xffffff, 0.01); stepParticles(0);
     flashMesh.visible = true; flashMesh.position.copy(at);
     if (TOUCH) X.chunks({ cx: pl.x, cz: pl.z, radius: 520 });
     X.dirty(); X.warm();
     for (const K of Object.values(kinds)) { K.body.count = K.legs.count = 0; }
-    mugs.count = 0; flashMesh.visible = false; swans.unwarm(); balloons?.unwarm();
+    mugs.count = 0; flashMesh.visible = false; swans.unwarm(); balloons?.unwarm(); tomatoes.unwarm();
   }
 
   // ---------------------------------------------------------------- per frame
@@ -2092,7 +2106,7 @@ export function startShooter(V3, app) {
       const lvl = 1 + Math.floor(kills / 8);
       if (lvl !== wave) { wave = lvl; if (lvl > 1) { banner(`NIVEAU ${lvl}`, lvl % 3 === 0 ? (past ? "LE CAPITAINE ROMPT LES RANGS!" : "LE CHEF ROMPT LES RANGS!") : "ILS SONT PLUS NOMBREUX", 1800, "rocket"); sfx.wave(); } hud(); }
       const want = Math.min(TOUCH ? 12 : 22, (TOUCH ? 4 : 5) + Math.floor(kills / 4) + Math.floor(playT / 45) + bank.extra);   // more of them while you carry the gold
-      if (!swans.active && !balloons?.active && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
+      if (!swans.active && !balloons?.active && !tomatoes.active && enemies.length < want && (spawnT -= dt) <= 0) { spawnOne(); spawnT = Math.random() < 0.3 ? rnd(0.1, 0.5) : rnd(0.8, 3); }
       shoot(dt);
     }
     for (const e of [...enemies]) {
@@ -2108,7 +2122,7 @@ export function startShooter(V3, app) {
     }
     placeEnemies(now);
     bank.update(live, now);               // hides itself in 1840
-    if (!past) { swans.update(live, now); balloons?.update(live, now); pols.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
+    if (!past) { swans.update(live, now); balloons?.update(live, now); tomatoes.update(live, now); pols.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
     else if (live && pl.hp < 100 && OG.fountain(pl.x, pl.z, now)) {      // 1840: the fountains heal
       pl.hp = Math.min(100, pl.hp + 25); sfx.gulp(); flash(PAL.teal, 0.3); banner("SANTE!", "+25 · L'EAU DE LA FONTAINE", 1500); hud();
     }
@@ -2124,8 +2138,8 @@ export function startShooter(V3, app) {
       slapT -= dt; const k = 1 - Math.max(0, slapT) / 0.32, a = Math.sin(Math.PI * k);
       vm.position.add(fwd.clone().multiplyScalar(0.18 * a)); vm.rotateY(0.9 - 1.9 * k); vm.rotateZ(-0.4 * a);
       if (slapT <= 0) vm.geometry = swans.active ? swans.vmGeo : VM[weapon];
-    } else if (swans.active || balloons?.active) {   // a pebble or a balloon: drawn back while you hold the throw
-      const c = (balloons?.active ? balloons.charge : swans.charge) / 0.8;
+    } else if (swans.active || balloons?.active || tomatoes.active) {   // a pebble, a balloon or a tomato: drawn back while you hold the throw
+      const c = (tomatoes.active ? tomatoes.charge : balloons?.active ? balloons.charge : swans.charge) / 0.8;
       vm.position.add(fwd.clone().multiplyScalar(-0.12 * c)); vm.position.y += 0.05 * c; vm.rotateX(-0.6 * c - (recoil > 0 ? recoil * 0.3 : 0));
     } else if (isMelee(weapon) && weapon !== "saw") {    // melee held up; a swing chops forward and across
       const W = WEAPONS[weapon], k = swingT > 0 ? 1 - swingT / W.swing : 0, a = Math.sin(Math.PI * k);
@@ -2140,7 +2154,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, tomatoes, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -2163,7 +2177,7 @@ export function startShooter(V3, app) {
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
-    swans.dispose(); balloons?.dispose(); pols.dispose(); bank.dispose(); HAND.dispose();
+    swans.dispose(); balloons?.dispose(); tomatoes.dispose(); pols.dispose(); bank.dispose(); HAND.dispose();
     for (const m of mats) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);

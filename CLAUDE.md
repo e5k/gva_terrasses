@@ -312,3 +312,17 @@ from the file), all fictional ("BANQUE DISCRETION & FILS, DEPUIS 1891"), no real
   full health); KO = gold back to the vault, you wake behind the van at 30 HP (hook in `hurt`); time out / leaving 280 m
   ends it. Vault refills 20 s later once you are 12 m off. Hidden in 1840.
 - Debug: `?mode=shoot&debug` -> `__shoot.bank` (bankers, heist, loose, start, end, ko, teleport('pallet'|'van')).
+
+## Rotten tomatoes at the Hôtel de Ville (2026-12-20, branch tomatoes)
+Shooter side game in front of the Grand Conseil (rue de l'Hôtel-de-Ville 2, SITG CAD_ADRESSE: note X = N, Y = E there).
+`web/tomatoes.js`, hooks in shooter.js next to the balloons' (`tomatoes.active` everywhere `balloons?.active` is checked,
+`tomatoes.show(!past)` in timeJump). A crate of rotten tomatoes on the Ancien Arsenal side, an oak door with the Geneva flag
+drawn on the façade (the drawn building sits ~0.25 m out from the first free grid metre), the usher in a red-and-yellow
+mantle beside it. Walking onto the crate starts a 75 s round: fictional deputies (the Nations roster + 4 more, 8 on touch)
+come out of the door every 1.3-3 s and walk NW or SE down the street (fixed LV95 waypoints `MID`, `ENDS`); LA PRESIDENTE
+(chain of office, x5) comes out once half-way. Hits: body 1, face x2, pulp lumps stick to the jacket/face (child meshes,
+max 8), a funny line per hit (`LINES`, `FACE`, `GLASSES`, `PRES`); a second hit and they run, hands over the head. Usher -3.
+5 hits in a row = SAUCE BOLOGNAISE (+10), 3 on the same deputy = KETCHUP INTEGRAL (+5), end bonus 2 per deputy hit,
+TOMATE D'OR / D'ARGENT / DE BRONZE (>=10 / >=5 / less). Villains paused during the round.
+`politicians.js` now exports `polParts(THREE, R)` (shared models; new options sash / chain / cape) and `ROSTER`.
+Debug: `__shoot.tomatoes.debug` (enter, leave, throw(power), deps, pres, usher, door, ends, comeOut, timeLeft, sauced).

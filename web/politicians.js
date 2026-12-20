@@ -11,7 +11,7 @@ const ROAM = 38;                         // m round the chair
 const SKIN = { dark: [0x6b4423, 0x553519], white: [0xf1c9a5, 0xd9a982], asian: [0xe8c08f, 0xcfa36f] };
 const HAIR = { black: 0x1a1410, brown: 0x5a3a22, blond: 0xd9b56a, grey: 0xb8b8b8, auburn: 0x8a3b1f };
 // who walks on the square: sex, skin, hair (colour, style), suit, tie / blouse, skirt?, glasses?, briefcase?
-const ROSTER = [
+export const ROSTER = [
   { f: 0, skin: "white", hair: ["grey", "short"], suit: 0x1f2c4a, tie: 0xc23a22, case: 1 },
   { f: 1, skin: "dark", hair: ["black", "puff"], suit: 0xb0302a, tie: 0xf4f1e8, skirt: 1, pearls: 1 },
   { f: 0, skin: "asian", hair: ["black", "short"], suit: 0x33363b, tie: 0x2f5fb0, glasses: 1 },
@@ -26,60 +26,74 @@ const DELIGHT = ["MMMH!", "QUEL BOUQUET!", "GRAND CRU!", "EXQUIS!", "DIVIN!", "M
 const OUTRAGE = ["INCIDENT DIPLOMATIQUE!", "SCANDALE!", "J'EN APPELLE A L'ONU!", "VOUS SEREZ SANCTIONNE!", "MOTION DE CENSURE!",
   "AIE! MON BRUSHING!", "JE SAISIS LE CONSEIL DE SECURITE!", "IMMUNITE BAFOUEE!"];
 
+const W = 0xf4f1e8, K = 0x15181a, GOLD = 0xd9a93a, SHOE = 0x1c1a18, LEATHER = 0x5a3a22;
+// a politician's boxes (shared with tomatoes.js). Extra options: sash (two colours, over the right shoulder),
+// chain (a gold chain of office), cape (two colours, the usher's mantle)
+// models (front = +z, feet at y 0)
+export function polParts(THREE, R) {
+  const [sk, skD] = SKIN[R.skin], hair = HAIR[R.hair[0]], suit = R.suit, dark = new THREE.Color(suit).multiplyScalar(0.7).getHex();
+  const trousers = R.f && R.skirt ? suit : dark;
+  const body = [
+    [-0.24, 0.88, -0.13, 0.24, 1.44, 0.13, suit],                                  // jacket
+    [-0.07, 1.2, 0.13, 0.07, 1.44, 0.136, R.f ? R.tie : W],                        // shirt / blouse in the V
+    [-0.11, 1.17, 0.13, -0.07, 1.43, 0.142, dark], [0.07, 1.17, 0.13, 0.11, 1.43, 0.142, dark],   // lapels
+    [-0.015, 1.02, 0.13, 0.015, 1.05, 0.142, K], [-0.015, 0.93, 0.13, 0.015, 0.96, 0.142, K],     // buttons
+    [-0.18, 1.33, 0.13, -0.14, 1.37, 0.145, GOLD],                                  // lapel pin
+    [-0.06, 1.42, -0.06, 0.06, 1.49, 0.06, sk],                                    // neck
+    [-0.22, 0.84, -0.12, 0.22, 0.9, 0.12, trousers],
+  ];
+  if (!R.f) body.push([-0.028, 0.98, 0.136, 0.028, 1.42, 0.15, R.tie], [-0.04, 1.36, 0.136, 0.04, 1.42, 0.152, R.tie],
+    [0.12, 1.3, 0.13, 0.18, 1.33, 0.142, W]);                                       // tie, knot, pocket square
+  if (R.pearls) for (let k = 0; k < 5; k++) body.push([-0.07 + k * 0.03, 1.375 - Math.abs(k - 2) * 0.012, 0.136, -0.055 + k * 0.03, 1.39 - Math.abs(k - 2) * 0.012, 0.15, W]);
+  if (R.skirt) body.push([-0.23, 0.52, -0.13, 0.23, 0.9, 0.13, suit]);
+  if (R.sash) for (let k = 0; k < 9; k++) {            // a diagonal sash, right shoulder to left hip, front and back
+    const y = 1.4 - k * 0.06, x = 0.2 - k * 0.05, c = R.sash[k % 2 ? 1 : 0];
+    body.push([x - 0.05, y - 0.06, 0.13, x + 0.05, y, 0.148, c], [x - 0.05, y - 0.06, -0.148, x + 0.05, y, -0.13, c]);
+  }
+  if (R.chain) for (let k = 0; k < 7; k++) {           // chain of office with a medal
+    const x = -0.15 + k * 0.05, y = 1.4 - (3 - Math.abs(k - 3)) * 0.045;
+    body.push([x - 0.02, y - 0.02, 0.13, x + 0.02, y + 0.02, 0.152, GOLD]);
+    if (k === 3) body.push([-0.04, y - 0.1, 0.13, 0.04, y - 0.02, 0.156, GOLD], [-0.025, y - 0.085, 0.156, 0.025, y - 0.035, 0.16, 0xc23a22]);
+  }
+  if (R.cape) body.push([-0.27, 0.62, -0.17, 0.27, 1.46, -0.13, R.cape[0]], [-0.28, 1.3, -0.16, 0.28, 1.47, 0.15, R.cape[0]],
+    [-0.272, 0.615, -0.178, 0, 1.465, -0.165, R.cape[1]], [-0.285, 1.295, -0.165, 0, 1.475, 0.155, R.cape[1]]);   // red-and-yellow mantle
+  const y0 = 0;                                                                    // head: pivot at the neck (y 1.47)
+  const head = [
+    [-0.14, y0, -0.14, 0.14, 0.3, 0.14, sk],
+    [-0.09, 0.15, 0.14, -0.04, 0.19, 0.152, K], [0.04, 0.15, 0.14, 0.09, 0.19, 0.152, K],        // eyes
+    [-0.1, 0.205, 0.14, -0.03, 0.22, 0.15, R.hair[1] === "bald" ? skD : hair], [0.03, 0.205, 0.14, 0.1, 0.22, 0.15, R.hair[1] === "bald" ? skD : hair],
+    [-0.022, 0.09, 0.14, 0.022, 0.15, 0.175, skD],                                  // nose
+    [-0.05, 0.045, 0.14, 0.05, 0.065, 0.15, R.f ? 0xa8323a : skD],                   // mouth
+    [-0.152, 0.12, -0.03, -0.14, 0.17, 0.03, skD], [0.14, 0.12, -0.03, 0.152, 0.17, 0.03, skD],   // ears
+  ];
+  if (R.glasses) head.push([-0.11, 0.14, 0.152, -0.02, 0.2, 0.158, K], [0.02, 0.14, 0.152, 0.11, 0.2, 0.158, K], [-0.02, 0.17, 0.152, 0.02, 0.18, 0.158, K],
+    [-0.1, 0.15, 0.158, -0.03, 0.19, 0.16, 0x9fd0e0], [0.03, 0.15, 0.158, 0.1, 0.19, 0.16, 0x9fd0e0]);
+  const st = R.hair[1];
+  if (st === "short") head.push([-0.148, 0.24, -0.148, 0.148, 0.32, 0.148, hair], [-0.148, 0.1, -0.148, 0.148, 0.3, -0.11, hair],
+    [-0.152, 0.14, -0.12, -0.14, 0.3, 0.06, hair], [0.14, 0.14, -0.12, 0.152, 0.3, 0.06, hair], [-0.148, 0.26, 0.11, 0.05, 0.31, 0.155, hair]);
+  if (st === "bald") head.push([-0.15, 0.08, -0.152, 0.15, 0.2, -0.11, hair], [-0.152, 0.1, -0.12, -0.14, 0.2, 0.0, hair], [0.14, 0.1, -0.12, 0.152, 0.2, 0.0, hair]);
+  if (st === "bob") head.push([-0.16, 0.24, -0.16, 0.16, 0.33, 0.16, hair], [-0.16, 0.0, -0.16, 0.16, 0.3, -0.1, hair],
+    [-0.17, 0.0, -0.13, -0.14, 0.3, 0.1, hair], [0.14, 0.0, -0.13, 0.17, 0.3, 0.1, hair], [-0.15, 0.22, 0.12, 0.15, 0.3, 0.16, hair]);
+  if (st === "bun") head.push([-0.15, 0.22, -0.15, 0.15, 0.32, 0.15, hair], [-0.15, 0.1, -0.15, 0.15, 0.3, -0.11, hair],
+    [-0.152, 0.16, -0.12, -0.14, 0.3, 0.08, hair], [0.14, 0.16, -0.12, 0.152, 0.3, 0.08, hair], [-0.07, 0.22, -0.25, 0.07, 0.36, -0.14, hair]);
+  if (st === "puff") head.push([-0.19, 0.18, -0.2, 0.19, 0.44, 0.15, hair], [-0.2, 0.08, -0.2, -0.14, 0.3, 0.06, hair], [0.14, 0.08, -0.2, 0.2, 0.3, 0.06, hair]);
+  // arms: pivot at the shoulder, hanging down -y
+  const arm = side => {
+    const a = [[-0.065, -0.5, -0.065, 0.065, 0.03, 0.065, suit], [-0.06, -0.53, -0.06, 0.06, -0.49, 0.06, W], [-0.05, -0.63, -0.05, 0.05, -0.52, 0.06, sk]];
+    if (side > 0 && R.case) a.push([-0.012, -0.68, -0.05, 0.012, -0.62, 0.05, K], [-0.05, -0.96, -0.2, 0.05, -0.68, 0.2, LEATHER], [-0.052, -0.73, -0.04, 0.052, -0.7, 0.04, GOLD]);
+    return a;
+  };
+  const leg = R.skirt
+    ? [[-0.07, -0.88, -0.07, 0.07, -0.3, 0.07, sk], [-0.08, -0.9, -0.08, 0.08, -0.82, 0.16, SHOE], [-0.03, -0.9, -0.07, 0.03, -0.84, -0.03, SHOE]]
+    : [[-0.095, -0.82, -0.095, 0.095, 0.02, 0.095, trousers], [-0.1, -0.9, -0.1, 0.1, -0.82, 0.18, SHOE]];
+  return { body, head, armL: arm(-1), armR: arm(1), leg };
+}
+
 export function makePoliticians(G) {
   const { THREE, scene, vox, toon, rnd, clamp, pl, NAT } = G;
   if (!NAT) return { update() {}, trySlap: () => false, shotAt: () => false, dots() {}, reset() {}, dispose() {}, debug: {} };
   const [cx, cz] = NAT.chair;
-  const W = 0xf4f1e8, K = 0x15181a, GOLD = 0xd9a93a, SHOE = 0x1c1a18, LEATHER = 0x5a3a22;
-
-  // ------------------------------------------------------------ models (front = +z, feet at y 0)
-  function parts(R) {
-    const [sk, skD] = SKIN[R.skin], hair = HAIR[R.hair[0]], suit = R.suit, dark = new THREE.Color(suit).multiplyScalar(0.7).getHex();
-    const trousers = R.f && R.skirt ? suit : dark;
-    const body = [
-      [-0.24, 0.88, -0.13, 0.24, 1.44, 0.13, suit],                                  // jacket
-      [-0.07, 1.2, 0.13, 0.07, 1.44, 0.136, R.f ? R.tie : W],                        // shirt / blouse in the V
-      [-0.11, 1.17, 0.13, -0.07, 1.43, 0.142, dark], [0.07, 1.17, 0.13, 0.11, 1.43, 0.142, dark],   // lapels
-      [-0.015, 1.02, 0.13, 0.015, 1.05, 0.142, K], [-0.015, 0.93, 0.13, 0.015, 0.96, 0.142, K],     // buttons
-      [-0.18, 1.33, 0.13, -0.14, 1.37, 0.145, GOLD],                                  // lapel pin
-      [-0.06, 1.42, -0.06, 0.06, 1.49, 0.06, sk],                                    // neck
-      [-0.22, 0.84, -0.12, 0.22, 0.9, 0.12, trousers],
-    ];
-    if (!R.f) body.push([-0.028, 0.98, 0.136, 0.028, 1.42, 0.15, R.tie], [-0.04, 1.36, 0.136, 0.04, 1.42, 0.152, R.tie],
-      [0.12, 1.3, 0.13, 0.18, 1.33, 0.142, W]);                                       // tie, knot, pocket square
-    if (R.pearls) for (let k = 0; k < 5; k++) body.push([-0.07 + k * 0.03, 1.375 - Math.abs(k - 2) * 0.012, 0.136, -0.055 + k * 0.03, 1.39 - Math.abs(k - 2) * 0.012, 0.15, W]);
-    if (R.skirt) body.push([-0.23, 0.52, -0.13, 0.23, 0.9, 0.13, suit]);
-    const y0 = 0;                                                                    // head: pivot at the neck (y 1.47)
-    const head = [
-      [-0.14, y0, -0.14, 0.14, 0.3, 0.14, sk],
-      [-0.09, 0.15, 0.14, -0.04, 0.19, 0.152, K], [0.04, 0.15, 0.14, 0.09, 0.19, 0.152, K],        // eyes
-      [-0.1, 0.205, 0.14, -0.03, 0.22, 0.15, R.hair[1] === "bald" ? skD : hair], [0.03, 0.205, 0.14, 0.1, 0.22, 0.15, R.hair[1] === "bald" ? skD : hair],
-      [-0.022, 0.09, 0.14, 0.022, 0.15, 0.175, skD],                                  // nose
-      [-0.05, 0.045, 0.14, 0.05, 0.065, 0.15, R.f ? 0xa8323a : skD],                   // mouth
-      [-0.152, 0.12, -0.03, -0.14, 0.17, 0.03, skD], [0.14, 0.12, -0.03, 0.152, 0.17, 0.03, skD],   // ears
-    ];
-    if (R.glasses) head.push([-0.11, 0.14, 0.152, -0.02, 0.2, 0.158, K], [0.02, 0.14, 0.152, 0.11, 0.2, 0.158, K], [-0.02, 0.17, 0.152, 0.02, 0.18, 0.158, K],
-      [-0.1, 0.15, 0.158, -0.03, 0.19, 0.16, 0x9fd0e0], [0.03, 0.15, 0.158, 0.1, 0.19, 0.16, 0x9fd0e0]);
-    const st = R.hair[1];
-    if (st === "short") head.push([-0.148, 0.24, -0.148, 0.148, 0.32, 0.148, hair], [-0.148, 0.1, -0.148, 0.148, 0.3, -0.11, hair],
-      [-0.152, 0.14, -0.12, -0.14, 0.3, 0.06, hair], [0.14, 0.14, -0.12, 0.152, 0.3, 0.06, hair], [-0.148, 0.26, 0.11, 0.05, 0.31, 0.155, hair]);
-    if (st === "bald") head.push([-0.15, 0.08, -0.152, 0.15, 0.2, -0.11, hair], [-0.152, 0.1, -0.12, -0.14, 0.2, 0.0, hair], [0.14, 0.1, -0.12, 0.152, 0.2, 0.0, hair]);
-    if (st === "bob") head.push([-0.16, 0.24, -0.16, 0.16, 0.33, 0.16, hair], [-0.16, 0.0, -0.16, 0.16, 0.3, -0.1, hair],
-      [-0.17, 0.0, -0.13, -0.14, 0.3, 0.1, hair], [0.14, 0.0, -0.13, 0.17, 0.3, 0.1, hair], [-0.15, 0.22, 0.12, 0.15, 0.3, 0.16, hair]);
-    if (st === "bun") head.push([-0.15, 0.22, -0.15, 0.15, 0.32, 0.15, hair], [-0.15, 0.1, -0.15, 0.15, 0.3, -0.11, hair],
-      [-0.152, 0.16, -0.12, -0.14, 0.3, 0.08, hair], [0.14, 0.16, -0.12, 0.152, 0.3, 0.08, hair], [-0.07, 0.22, -0.25, 0.07, 0.36, -0.14, hair]);
-    if (st === "puff") head.push([-0.19, 0.18, -0.2, 0.19, 0.44, 0.15, hair], [-0.2, 0.08, -0.2, -0.14, 0.3, 0.06, hair], [0.14, 0.08, -0.2, 0.2, 0.3, 0.06, hair]);
-    // arms: pivot at the shoulder, hanging down -y
-    const arm = side => {
-      const a = [[-0.065, -0.5, -0.065, 0.065, 0.03, 0.065, suit], [-0.06, -0.53, -0.06, 0.06, -0.49, 0.06, W], [-0.05, -0.63, -0.05, 0.05, -0.52, 0.06, sk]];
-      if (side > 0 && R.case) a.push([-0.012, -0.68, -0.05, 0.012, -0.62, 0.05, K], [-0.05, -0.96, -0.2, 0.05, -0.68, 0.2, LEATHER], [-0.052, -0.73, -0.04, 0.052, -0.7, 0.04, GOLD]);
-      return a;
-    };
-    const leg = R.skirt
-      ? [[-0.07, -0.88, -0.07, 0.07, -0.3, 0.07, sk], [-0.08, -0.9, -0.08, 0.08, -0.82, 0.16, SHOE], [-0.03, -0.9, -0.07, 0.03, -0.84, -0.03, SHOE]]
-      : [[-0.095, -0.82, -0.095, 0.095, 0.02, 0.095, trousers], [-0.1, -0.9, -0.1, 0.1, -0.82, 0.18, SHOE]];
-    return { body, head, armL: arm(-1), armR: arm(1), leg };
-  }
+  const parts = R => polParts(THREE, R);
 
   const mat = toon(), hitMat = toon({ emissive: 0xc23a22 }), geos = [];
   const mk = list => { const g = vox(list); geos.push(g); return g; };
