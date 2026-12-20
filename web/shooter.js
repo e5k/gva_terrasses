@@ -18,6 +18,7 @@ import { makePoliticians } from "./politicians.js";
 import { makeBank } from "./bank.js";
 import { makePaquis } from "./paquis.js";
 import { makeBatie } from "./batie.js";
+import { makeSoup } from "./soup.js";
 import { CHAIR_LEGS } from "./nations.js";
 import { startTimecar } from "./timecar.js";
 import { loadOldGeneva, makeOldGeneva } from "./oldgeneva.js";
@@ -945,6 +946,7 @@ export function startShooter(V3, app) {
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
+    SP.dots(dot);
     if (!past) { swans.dots(dot); balloons?.dots(dot); tomatoes.dots(dot); brawl.dots(dot); pols.dots(dot); bank.dots(dot); PQ.dots(dot); BT.dots(dot); JL.mapDot(dot); }
     if (!past && SN.ok && !perch && Math.hypot(SN.x - pl.x, SN.z - pl.z) < 200) dot(SN.x, SN.z, "#f5e9cf", 4);
     SG.mapDot(dot);
@@ -1025,6 +1027,7 @@ export function startShooter(V3, app) {
       const sk = skate?.dot(); if (sk) label("SKATEPARK", sk.x, sk.z, "#b84e25");
       if (SN.ok) label("SNIPER", SN.x, SN.z, "#f5e9cf");
     }
+    { const m = SP.place(); if (m) label("MERE ROYAUME", m.x, m.z, "#f0a030"); }
     if (car) { const c = car.dot(); label(past ? "VOITURE · RETOUR EN 2026" : "VOITURE · 1840", c.x, c.z, "#c3c8cb"); }
     // you: an arrow along your heading
     g.save(); g.translate(px(pl.x), pz(pl.z)); g.rotate(yaw); g.scale(dpr, dpr);
@@ -1303,6 +1306,12 @@ export function startShooter(V3, app) {
     touch: TOUCH, audioIO: () => audio() && { ac, master }, yaw: () => yaw, pitch: () => pitch, mode: () => mode,
     startDung() { bigMap(false); mode = "dung"; KEYS.clear(); firing = false; hoseOn(false); sawOn(false); swingT = 0; shock = null; vm.visible = false; flashMesh.visible = false; },
     endDung() { if (mode === "dung") mode = "play"; vm.visible = true; } });
+  // Mère Royaume (soup.js): a circle under her window at the top of the rue de la Monnaie. Carry a bait into it, the villains
+  // all walk over to it, and she pours her soup on them from above (today and in 1840)
+  const SP = makeSoup({ THREE, scene, camera, vox, toon, rnd, clamp, pl, el, code, free, reachAt, standSpot, groundAt, surfaceAt, emit, noise, tone, pop, banner, flash, hud, sfx,
+    touch: TOUCH, past: () => past, mode: () => mode, enemies, spawn: () => spawnOne(), damage, hurt: n => hurt(n, null), walkLine, models: MODELS,
+    addScore: n => { score += n; hud(); }, passAt: (c, r) => pass[r * CW + c] === 1, CW, CH, NZ,
+    place: (x, z, a) => { pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; } });
   const noHarm = test => PQ.blast(test) || BT.blast(test);   // an area blow that reaches a Pâquis walker or an animal
 
   // the time-travel car (timecar.js) on the Plaine de Plainpalais, and Geneva in 1840 (oldgeneva.js)
@@ -1465,10 +1474,12 @@ export function startShooter(V3, app) {
     return pick;
   }
   function enemyMove(e, dt) {
-    const T = e.T, spd = T.speed * e.pace * (1 + Math.min(0.5, wave * 0.03)) * (e.stun > 0 ? 0 : 1);
+    const T = e.T, spd = T.speed * e.pace * (1 + Math.min(0.5, wave * 0.03)) * (e.stun > 0 ? 0 : 1) * (e.lure ? 1.6 : 1);   // lured: they run to the bait
     const dx = pl.x - e.x, dz = pl.z - e.z, dist = Math.hypot(dx, dz);
     let mx = 0, mz = 0;
-    if (e.patrol > 0) {                // strolling: keep a heading, turn when blocked or bored
+    if (e.lure) {                      // drawn to the Mère Royaume's circle (soup.js)
+      if (SP.steer(e, dt, eDir)) { mx = eDir.x; mz = eDir.z; }
+    } else if (e.patrol > 0) {                // strolling: keep a heading, turn when blocked or bored
       e.patrol -= dt; e.headT -= dt;
       if (e.see || dist < 20) e.patrol = 0;
       const hx = Math.sin(e.head), hz = Math.cos(e.head);
@@ -1511,7 +1522,7 @@ export function startShooter(V3, app) {
     e.y += (surfaceAt(e.x, e.z) - e.y) * Math.min(1, dt * 10);
     e.walk = moved / Math.max(dt, 1e-3);
     // face the player when seen, else the way we walk
-    const ty = (e.see || dist < 12) && !e.patrol ? Math.atan2(dx, dz) : (moved > 1e-3 ? Math.atan2(e.x - ox, e.z - oz) : e.yaw);
+    const ty = e.lure ? SP.face(e, moved, ox, oz) : (e.see || dist < 12) && !e.patrol ? Math.atan2(dx, dz) : (moved > 1e-3 ? Math.atan2(e.x - ox, e.z - oz) : e.yaw);
     let dy = ty - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * Math.min(1, dt * 8);
     return dist;
   }
@@ -1522,7 +1533,7 @@ export function startShooter(V3, app) {
       e.seeT = 0.25; e.see = dist < 90 && los(eye3.set(e.x, e.y + 1.6, e.z), plEye);
       e.direct = e.see && dist < 40 && walkLine(e.x, e.z, pl.x, pl.z);      // seen across the Rhône is not a way across it
     }
-    if (e.patrol > 0) return;
+    if (e.patrol > 0 || e.lure) return;
     if (e.stun > 0) { e.stun -= dt; return; }
     e.cool -= dt;
     if (e.cool > 0 || mode !== "play") return;
@@ -1577,7 +1588,7 @@ export function startShooter(V3, app) {
     for (const e of enemies) {
       const K = kinds[e.type], i = cnt[e.type]++;
       if (i >= MAXE) continue;
-      const sw = Math.min(1, (e.walk || 0) / 3), ph = now / (e.T.melee ? 90 : 130) + e.ph, swing = Math.sin(ph) * 0.7 * sw, bob = Math.abs(Math.cos(ph)) * 0.05 * sw;
+      const sw = Math.min(1, (e.walk || 0) / 3), ph = now / (e.T.melee ? 90 : 130) + e.ph, swing = Math.sin(ph) * 0.7 * sw, bob = Math.abs(Math.cos(ph)) * 0.05 * sw + (e.trance ? Math.abs(Math.sin(now / 140 + e.ph)) * 0.16 : 0);   // jumping for joy round the bait
       Q.setFromAxisAngle(up, e.yaw);
       M.compose(V.set(e.x, e.y + bob, e.z), Q, S); K.body.setMatrixAt(i, M);
       const fl = e.hitT > 0 ? 2.4 : e.stun > 0 ? 1.5 : 1;
@@ -1984,7 +1995,7 @@ export function startShooter(V3, app) {
       for (const c of cups) c.back = 0;
     }
     if (perch) { perchOff(); if (mode !== "over") toStart(); }
-    swans.reset(); balloons?.reset(); tomatoes.reset(); brawl.reset(); pols.reset(); bank.reset(); PQ.reset(); BT.reset(); vm.visible = true; enemies.length = 0; P.length = 0; tracers.length = 0;
+    swans.reset(); balloons?.reset(); tomatoes.reset(); brawl.reset(); pols.reset(); bank.reset(); SP.reset(); PQ.reset(); BT.reset(); vm.visible = true; enemies.length = 0; P.length = 0; tracers.length = 0;
     score = 0; kills = 0; wave = 0; playT = 0; spawnT = 0.5; pl.hp = 100; weapon = "pistol"; vm.geometry = VM.pistol; ammo.amp = ammo.jet = ammo.saw = ammo.guitar = 0; swingT = 0; shock = null; shockRing.visible = shockWall.visible = false;
     restT = 1.2; boostT = 0; boostHud(); hud(); mode = "play"; last = 0;
     banner("LIBEREZ GENEVE!", "ILS SONT DANS LES RUES", 2000, "rocket");
@@ -2165,12 +2176,13 @@ export function startShooter(V3, app) {
       // villains lost far behind are brought back in front again
       if (live && d > 220) { const i = enemies.indexOf(e); enemies.splice(i, 1); toSpawn++; continue; }
       // no progress for 8 s, out of sight and not on patrol: stuck in some corner, so it comes back elsewhere
-      if (live && !e.patrol && !e.see) {
+      if (live && !e.patrol && !e.see && !e.lure) {
         if (d < (e.bestD ?? 1e9) - 3) { e.bestD = d; e.bestT = 0; } else if ((e.bestT = (e.bestT || 0) + live) > 8) { enemies.splice(enemies.indexOf(e), 1); toSpawn++; }
       } else e.bestT = 0;
     }
     placeEnemies(now);
     bank.update(live, now);               // hides itself in 1840
+    SP.update(live, now);                 // both eras
     if (!past) { swans.update(live, now); balloons?.update(live, now); tomatoes.update(live, now); brawl.update(live, now); pols.update(live, now); PQ.update(live, now); BT.update(live, now); if (!perch) pickups(dt, now); skate?.pickup(dt, now, pl, mode === "play"); }
     else { PQ.hide(); BT.hide(); }
     if (past && live && pl.hp < 100 && OG.fountain(pl.x, pl.z, now)) {      // 1840: the fountains heal
@@ -2208,7 +2220,7 @@ export function startShooter(V3, app) {
   V3.setGame(tick);
   if (TOUCH) X.shadowSize(1024);
   if (/[?&]debug\b/.test(location.search)) window.__shoot = { shock: () => shock && { r: shock.r, vis: shockRing.visible, op: shockRing.material.opacity, y: shock.y, py: pl.y }, tick, pl, enemies, spawnOne, nextWave, newGame, setWeapon, have, ammo, cacheMeshes, damage,
-    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, brawl: brawl.debug, tomatoes, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, pq: PQ.debug, bt: BT.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
+    setAim: (y, p) => { yaw = y; pitch = p; }, stars: SG.debug, jetl: JL.debug, fire: () => { firing = true; shoot(0.05); firing = false; }, state: () => ({ mode, score, wave, kills, hp: pl.hp, weapon, enemies: enemies.length, toSpawn, ready }), solid, free, code, start3, flowDir, updateFlow, reachAt, signs, swans, balloons, brawl: brawl.debug, tomatoes, skate, car, timeJump, past: () => past, arrows, bigMap, groundAt, surfaceAt, pols: pols.debug, bank: bank.debug, soup: SP.debug, pq: PQ.debug, bt: BT.debug, cups, boost: () => boostT, sniper: { SN, perch: () => perch, gatherSpot, climb, descend, zoomStep } };
 
   // ---------------------------------------------------------------- leave
   let stopped = false;
@@ -2231,7 +2243,7 @@ export function startShooter(V3, app) {
     for (const K of Object.values(kinds)) objs.push(K.body, K.legs);
     for (const o of objs) { scene.remove(o); o.geometry?.dispose(); o.dispose?.(); }
     for (const g of Object.values(VM)) g.dispose();
-    swans.dispose(); balloons?.dispose(); tomatoes.dispose(); brawl.dispose(); pols.dispose(); bank.dispose(); PQ.dispose(); BT.dispose(); HAND.dispose();
+    swans.dispose(); balloons?.dispose(); tomatoes.dispose(); brawl.dispose(); pols.dispose(); bank.dispose(); SP.dispose(); PQ.dispose(); BT.dispose(); HAND.dispose();
     for (const m of mats) m.dispose();
     camera.fov = saved.fov; camera.updateProjectionMatrix();
     V3.setCam(saved.cam);

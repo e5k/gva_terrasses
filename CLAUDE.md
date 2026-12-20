@@ -354,3 +354,16 @@ Debug: `__shoot.brawl` (enter, leave, hit, slap, swing, startPeriod, crew, rigs)
 turns its rear to you and farts / pees / poos (particles lobbed 1 m in front of the camera + a pixel canvas over the view
 for splats and tint). No damage: banner "DIGNITE: 0%", you get up, then 40 s of flies, smell and fading splats.
 Counter resets after the attack and with a new game. Debug: `__shoot.bt` (as, tries(), attempt(i), dung(), stink(), mess()).
+
+## Mère Royaume's soup trap (2026-12-20, branch mere-royaume)
+`web/soup.js`, both eras. A red-and-yellow tiled circle (R 3 m, "POSEZ L'APPAT ICI" on the ground) at the top of the rue de la
+Monnaie, where it meets the Cité (old Porte de la Monnaie; target scene (1797, 1979), the open spot nearest it with the whole circle
+walkable is picked at run time, per era). The Mère Royaume (bonnet, shawl, pot of soup) leans out of a window on the nearest façade
+seen from the circle (code >= 7 m, > R + 1.2 m away), plaque under it. Three baits lie 10-45 m round (today: Le Chef cardboard
+cutout = MODELS.chef squashed flat, gramophone with a Wagner record; 1840: Savoy banner, barrel of wine). Walk over one = carried
+(drawn bottom left); walk into the circle with it = lure, 45 s: every villain within 180 m gets `e.lure` (shooter.js enemyMove asks
+`SP.steer` / `SP.face`, enemyAct skips them, the 8 s stuck-respawn ignores them, they run x1.6), 5 more spawn 35-80 m off (3 on
+touch). They walk a BFS field from the circle (soup.js, 2 m cells on the shooter's `pass`, 360 m box) to a spot inside it and
+hop for joy (`e.trance`). She throws every 2.2 s while one is inside (8 ladles max): the soup flies 0.85 s, the splash kills
+everything within R + 0.5 (you too lose 10 HP if you stand in it). Bonus +2/kill at the end, x3 for 3+ in one splash.
+Bait gone after, back home 25 s later. Debug: `__shoot.soup` (lure, site(), grab(i), teleport('circle'|i), startLure, endLure, throwSoup).
