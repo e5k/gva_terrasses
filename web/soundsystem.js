@@ -201,9 +201,10 @@ export function makeSoundSystem(G) {
       [-0.1, -0.9, -0.1, 0.1, -0.82, 0.18, R.shoes]);
     if (R.boots) leg.push([-0.105, -0.885, -0.105, 0.105, -0.87, 0.185, 0xe8c23a]);                                    // yellow welt stitching
     if (R.socks) leg.push([-0.1, -0.86, 0.17, 0.1, -0.84, 0.181, 0xd8a020]);                                             // loafers' saddle
-    const g = new THREE.Group(), meshes = [];
-    const m = (geo, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; g.add(o); meshes.push(o); return o; };
-    const P = { body: m(mk(body), 0, 0, 0), head: m(mk(head), 0, 1.47, 0), armL: m(mk(arm(-1)), -0.3, 1.41, 0), armR: m(mk(arm(1)), 0.3, 1.41, 0) };
+    const g = new THREE.Group(), up = new THREE.Group(), meshes = [];   // up: the torso, pivoting at the hips, carries head and arms
+    up.position.set(0, 0.9, 0); g.add(up);
+    const m = (geo, x, y, z, par = g) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; par.add(o); meshes.push(o); return o; };
+    const P = { up, body: m(mk(body), 0, -0.9, 0, up), head: m(mk(head), 0, 0.57, 0, up), armL: m(mk(arm(-1)), -0.3, 0.51, 0, up), armR: m(mk(arm(1)), 0.3, 0.51, 0, up) };
     const lgG = mk(leg); P.legL = m(lgG, -0.11, 0.9, 0); P.legR = m(lgG, 0.11, 0.9, 0);
     if (R.f) g.scale.setScalar(0.95);
     root.add(g);
@@ -370,7 +371,7 @@ export function makeSoundSystem(G) {
     p.legL.rotation.x = legL; p.legR.rotation.x = legR;
     p.armL.rotation.set(armL, 0, armLz); p.armR.rotation.set(armR, 0, armRz);
     p.head.rotation.set(hx, hy + p.look, 0);
-    p.body.rotation.set(lean, 0, roll); p.body.position.y = 0;
+    p.up.rotation.set(lean, 0, roll);
     const [x, z] = W2(p.u, p.v);
     p.g.position.set(x, G.surfaceAt(x, z) + y, z);
     p.g.rotation.set(0, YAW + (p.face || 0), 0);
@@ -408,7 +409,7 @@ export function makeSoundSystem(G) {
   }
 
   // ------------------------------------------------------------ per frame
-  let vibe = 0, greeted = false, inDance = false, mcT = rnd(4, 8), lastBeat = 0, repelT = 0;
+  let vibe = 0, greeted = false, inDance = false, mcT = rnd(4, 8), lastBeat = 0;
   function silence() { if (bus) { const A = G.audioIO(); if (A) bus.gain.setTargetAtTime(0, A.ac.currentTime, 0.15); } nextK = -1; }
   function update(dt, now) {
     const dc = dist(cx, cz), show = dc < SHOW_D && !G.past();
@@ -486,15 +487,79 @@ export function makeSoundSystem(G) {
     if (inside && !inDance) { inDance = true; G.pop("GOOD VIBES", "small"); }
     if (!inside) inDance = false;
     if (inside && dt) { vibe += dt * 3; if (vibe >= 1) { G.heal(Math.floor(vibe)); vibe -= Math.floor(vibe); } }
-    // no Nazis in the dance: the bass pushes them back out
-    repelT -= dt;
+    smokeWall(dt, now, dc);
+  }
+
+  // ------------------------------------------------------------ the smoke wall: no Nazi gets through it. Those who try come
+  // back out dazed, stagger about and bang into each other
+  const WALL_U = 14, WALL_V = 12, WALL_C = 11;
+  const ell = (u, v) => Math.hypot(u / WALL_U, (v - WALL_C) / WALL_V);
+  const LOST = ["?!", "OU SUIS-JE?", "MAMAN?", "JE VOIS RIEN!", "QUI A ETEINT?", "*TOUSSE*", "C'EST QUOI CA?", "HUH?"];
+  let wallPopT = 0, bonkPopT = 0, wallSaid = false;
+  function bonk(a, b) {
+    const dx = a.x - b.x, dz = a.z - b.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
+    a.bonkT = b.bonkT = rnd(1.2, 2.2);
+    G.damage(a, 1, ux * 6, uz * 6, 1.2); G.damage(b, 1, -ux * 6, -uz * 6, 1.2);
+    a.daze = Math.max(a.daze, 2.5); b.daze = Math.max(b.daze, 2.5);
+    const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, my = (a.y || G.surfaceAt(mx, mz)) + 1.7;
+    for (let k = 0; k < 10; k++) G.emit(mx, my, mz, rnd(-2.5, 2.5), rnd(1, 3), rnd(-2.5, 2.5), k % 2 ? GOLD : W, 0.7, 6, false);
+    const d = dist(mx, mz);
+    if (d < 70) {
+      const v = clamp(10 / Math.max(3, d), 0.08, 0.7), pan = G.panOf(mx, mz);
+      G.tone(210, 0.16, 0.3 * v, "square", 0, pan, 70); G.noise(0.1, 900, 300, 1.5, 0.5 * v, "bandpass", pan);
+      G.tone(1300, 0.35, 0.06 * v, "sine", 0.06, pan, 1900);                  // the little birdies
+      if (bonkPopT <= 0) { bonkPopT = 0.8; G.pop(pick(["BONK!", "BOING!", "CLONK!", "AIE!", "PAF!"]), "big"); }
+    }
+  }
+  function smokeWall(dt, now, dc) {
+    wallPopT -= dt; bonkPopT -= dt;
+    // the wall itself: thick smoke rolling round the dance
+    if (dc < 160 && dt) for (let k = 0; k < 2; k++) if (Math.random() < dt * 9) {
+      const a = rnd(0, Math.PI * 2), u = Math.cos(a) * WALL_U, v = WALL_C + Math.sin(a) * WALL_V;
+      if (v < 1.5) continue;
+      const [x, z] = W2(u + rnd(-0.6, 0.6), v + rnd(-0.6, 0.6));
+      puff(x, G.surfaceAt(x, z) + rnd(0.3, 2.4), z, rnd(-0.15, 0.15), rnd(0.02, 0.12), rnd(-0.15, 0.15), rnd(6, 9), 0.42, 0.9);
+    }
+    const dazed = [];
     for (const e of G.enemies()) {
-      const [eu, ev] = UV(e.x, e.z), du2 = eu / 14, dv2 = (ev - 11) / 12, r = Math.hypot(du2, dv2);
-      if (r < 1) {
+      const [eu, ev] = UV(e.x, e.z), r = ell(eu, ev);
+      if (r < 1.06 && ev > -1) {                    // into the smoke: thrown back out to its edge, lost
+        const k = 1.08 / Math.max(r, 0.05), [x, z] = W2(eu * k, WALL_C + (ev - WALL_C) * k);
+        if (G.free(x, z)) { e.x = x; e.z = z; }
         const ox = e.x - cx, oz = e.z - cz, l = Math.hypot(ox, oz) || 1;
-        e.kx += ox / l * 22 * dt; e.kz += oz / l * 22 * dt;
-        if (repelT <= 0 && dc < 60) { repelT = 6; G.pop("NO NAZI IN THE DANCE!", "big"); }
+        e.kx = ox / l * 3; e.kz = oz / l * 3;
+        if (!(e.daze > 0)) {
+          e.daze = rnd(5, 8); e.dazeA = rnd(0, 6.3);
+          if (dc < 70 && wallPopT <= 0) { wallPopT = 1.5; G.pop(pick(LOST), "kwak"); }
+          if (!wallSaid && dc < 70) { wallSaid = true; G.banner("NO NAZI IN THE DANCE!", "LA FUMEE NE LES LAISSE PAS PASSER", 2600, "boom"); }
+        }
+        for (let q = 0; q < 2; q++) puff(e.x + rnd(-0.4, 0.4), (e.y || 0) + rnd(0.8, 1.8), e.z + rnd(-0.4, 0.4), rnd(-0.3, 0.3), 0.3, rnd(-0.3, 0.3), 3, 0.5, 0.9);
       }
+      if (e.daze > 0) dazed.push(e);
+    }
+    // dazed: they stagger about, homing on each other by accident; when two meet, BONK
+    for (const e of dazed) {
+      if (e.hp <= 0) continue;
+      e.daze -= dt; e.bonkT = (e.bonkT || 0) - dt;
+      e.stun = Math.max(e.stun, 0.12);
+      let tx = Math.sin(e.dazeA), tz = Math.cos(e.dazeA);
+      e.dazeA += rnd(-2.5, 2.5) * dt;
+      let best = null, bd = 18;
+      for (const o of dazed) if (o !== e) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; best = o; } }
+      if (best && e.bonkT <= 0) { tx = (best.x - e.x) / bd * 0.8 + tx * 0.35; tz = (best.z - e.z) / bd * 0.8 + tz * 0.35; }
+      const L = Math.hypot(tx, tz) || 1, sp = e.bonkT > 0 ? 0.6 : 2.6;
+      // keep out of the smoke while staggering
+      const [eu, ev] = UV(e.x + tx / L, e.z + tz / L);
+      if (ell(eu, ev) < 1.1 && ev > -1) { const ox = e.x - cx, oz = e.z - cz, l = Math.hypot(ox, oz) || 1; tx = ox / l; tz = oz / l; e.dazeA = Math.atan2(tx, tz); }
+      const L2 = Math.hypot(tx, tz) || 1;
+      e.kx = tx / L2 * sp + Math.sin(now / 90 + e.dazeA) * 0.6; e.kz = tz / L2 * sp + Math.cos(now / 110) * 0.6;
+      if (best && best.hp > 0 && bd < 0.85 && e.bonkT <= 0 && best.bonkT <= 0) bonk(e, best);
+      // stars round the head
+      if (dist(e.x, e.z) < 80 && Math.random() < dt * 14) {
+        const a = now / 160 + Math.random() * 6.3;
+        G.emit(e.x + Math.sin(a) * 0.35, (e.y || G.surfaceAt(e.x, e.z)) + 1.95, e.z + Math.cos(a) * 0.35, Math.cos(a) * 1.2, 0.2, -Math.sin(a) * 1.2, GOLD, 0.35, 0, false);
+      }
+      if (e.daze <= 0) { e.daze = 0; e.kx *= 0.2; e.kz *= 0.2; }
     }
   }
 
@@ -503,8 +568,8 @@ export function makeSoundSystem(G) {
     home: { x: cx, z: cz },
     hide() { root.visible = smoke.visible = false; silence(); },
     dots(dot) { if (dist(cx, cz) < 190) dot(cx, cz, "#e8b830", 3); },
-    reset() { greeted = false; toldSkins = false; offT = 0; pullT = rnd(40, 70); placeCrowd(); },
-    debug: { people, stacks, home: [cx, cz], W2, UV, YAW, pull: () => { pullT = 0; }, beat: () => Math.max(0, (clock() - t0) / (STEP * 4)), smoke: () => sv.filter(s => s.t < s.life).length },
+    reset() { greeted = false; toldSkins = false; wallSaid = false; offT = 0; pullT = rnd(40, 70); placeCrowd(); },
+    debug: { bonk, people, stacks, home: [cx, cz], W2, UV, YAW, pull: () => { pullT = 0; }, beat: () => Math.max(0, (clock() - t0) / (STEP * 4)), smoke: () => sv.filter(s => s.t < s.life).length },
     dispose() {
       silence(); if (bus) { try { bus.disconnect(); echo.disconnect(); fb.disconnect(); } catch { /* already gone */ } }
       scene.remove(root); scene.remove(smoke); sGeo.dispose(); sMat.dispose(); for (const g of geos) g.dispose(); for (const t of texs) t.dispose();

@@ -513,6 +513,10 @@ sta-prest + loafers; feathercut + navy gold-tipped polo + braces + cherry boots;
 - Smoke: soft sprites (Points, RGBA vertex colours, depthWrite false) from spliffs, a haze over the crowd and puffs out of
   the bass ports on every kick; the cones push on the kick and the camera shakes a little within 25 m.
 - Nobody is a target: pistol / jet (`SS.shotAt`) and area blows (`noHarm` -> `SS.blast`) stop on them with a telling-off
-  (skins: "PAS EUX! SKINHEADS ANTIRACISTES"). Standing in the dance heals 3 HP/s ("GOOD VIBES"); villains inside the
-  ellipse round the crowd are pushed out ("NO NAZI IN THE DANCE!"). Stacks / tower / rack are stamped into the walk grid.
+  (skins: "PAS EUX! SKINHEADS ANTIRACISTES"). Standing in the dance heals 3 HP/s ("GOOD VIBES").
+- Smoke wall (Seb): a ring of thick smoke round the dance (ellipse u/14, (v-11)/12 = 1, `smokeWall`). A villain that reaches it is put
+  back on its edge and dazed for 5-8 s (`e.daze`: stun kept > 0 so the shooter's AI idles, kx/kz drive a stagger that homes on the
+  nearest other dazed one, gold stars round the head). Two dazed ones within 0.85 m BONK: 1 damage each via `damage()` (kills
+  score as yours), knock-back, birdie sound. `__shoot.ss.bonk(a, b)`.
+- Dancers' torso (`up`) pivots at the hips and carries head and arms (they used to lean away from them). Stacks / tower / rack are stamped into the walk grid.
   Hidden in 1840. Big map label SOUND SYSTEM. Debug `?mode=shoot&debug` -> `__shoot.ss` (people, stacks, W2, UV, pull(), beat(), smoke()).

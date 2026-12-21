@@ -1402,7 +1402,8 @@ export function startShooter(V3, app) {
   PLACES.push(...AL.places);
   // a sound system in front of the Collège Rousseau (soundsystem.js): speaker stacks, a selector, an MC and a skanking crowd
   // (antiracist skinhead reggae fans among them). Nobody there is a target; the bass keeps the Nazis out, dancing heals
-  const SS = makeSoundSystem({ THREE, scene, vox, toon, rnd, clamp, pl, free, surfaceAt, pop, banner, touch: TOUCH,
+  const SS = makeSoundSystem({ THREE, scene, vox, toon, rnd, clamp, pl, free, surfaceAt, pop, banner, emit, tone, noise, touch: TOUCH,
+    damage: (e, d, kx, kz, st) => damage(e, d, kx, kz, st),
     lv: (e, n) => X.lv95ToScene(e, n), audioIO: () => audio() && { ac, master }, panOf: (x, z) => pan({ x, z }),
     mode: () => mode, past: () => past, enemies: () => enemies, heal: n => { if (pl.hp < 100) { pl.hp = Math.min(100, pl.hp + n); hud(); } },
     getCell: (x, z) => (x < 0 || z < -NZ || x >= SX || z >= SZ) ? 255 : occ[(z + NZ) * SX + x], setCell });
