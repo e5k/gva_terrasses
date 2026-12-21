@@ -499,7 +499,7 @@ inserting terraces reshuffles the sample points of every later terrace; this reb
 <= 0.5° in a few cells: the far-terrain raster grid moved with the box). Auberge Fédérale's pieces regrouped.
 
 ## Sound system at the Collège Rousseau (2026-12-21)
-`web/soundsystem.js` (shooter, hooks next to the allies' / the Bâtie's): a fictional sound, "CONTRAT SOCIAL HI-FI", in the
+`web/soundsystem.js` (shooter, hooks next to the allies' / the Bâtie's): a sound called "RUDE BOYS" (renamed from "CONTRAT SOCIAL HI-FI" by Seb), in the
 forecourt on the college's north-west façade (SITG outline face LV95 2498368.5/1119302.8 -> 2498419.4/1119359.5; frame u
 along the face, v out of it, `W2`/`UV`). Two 3 x 3 walls of scoop bass bins + mids + horns (4.6 m, at u = ±5.3, v = 3.2),
 a board on poles, a control tower (two turntables that spin, pre-amp, amp rack with VU lights, record crate), a selector

@@ -1,5 +1,5 @@
 // A Jamaican-style sound system in the forecourt of the Collège Rousseau (avenue du Bouchet), in the street shooter.
-// A fictional sound, "CONTRAT SOCIAL HI-FI" (after Rousseau's Contrat social): two walls of hand-built speaker boxes,
+// A sound called "RUDE BOYS" (Seb's name for it): two walls of hand-built speaker boxes,
 // a control tower with two turntables and an amp rack, a selector who pulls the tune up now and then, an MC, and a crowd
 // that skanks on the beat, with smoke drifting out of the crowd and puffing out of the bass bins on every kick.
 // Three of the dancers are skinhead reggae fans, the antiracist kind (porkpie hat, tipped polos, gingham, sta-prest):
@@ -40,7 +40,7 @@ const SELECTOR = { skin: "dark", hair: ["locks", 0x1a1410], hat: "tam", top: K, 
 const MC = { skin: "dark", hair: ["crop", 0x1a1410], hat: "cap", hatCol: K, top: GOLD, legs: 0x2a2a2a, shoes: W, mic: 1 };
 
 const MC_LINES = ["BIG UP GENEVE!", "ONE LOVE!", "RESPECT DUE!", "MASSIVE!", "FORWARD!", "BOOOH! BOOOH!", "SOUND SYSTEM CULTURE!",
-  "L'HOMME EST NE LIBRE!", "CONTRAT SOCIAL!", "NO NAZI IN THE DANCE!", "BIG TUNE!", "SELECTA!", "ALL THE ROOTS PEOPLE!"];
+  "L'HOMME EST NE LIBRE!", "RUDE BOYS IN DA PLACE!", "NO NAZI IN THE DANCE!", "BIG TUNE!", "SELECTA!", "ALL THE ROOTS PEOPLE!"];
 const ANGRY = ["HEY! RESPECT!", "ON DANSE ICI!", "PAS DANS LA DANSE!", "OH! CALME-TOI!", "PEACE, FRERE!", "TU VEUX DANSER?"];
 const SKIN_ANGRY = ["PAS EUX! SKINS ANTIRACISTES!", "SKINHEAD REGGAE, PAS NAZI!", "LE REGGAE EST JAMAICAIN!", "MAUVAISE CIBLE!"];
 
@@ -130,7 +130,7 @@ export function makeSoundSystem(G) {
     g.fillStyle = "#111"; g.fillRect(0, 0, 1024, 160);
     [["#c8322a", 0], ["#e8b830", 1], ["#2f8a3a", 2]].forEach(([col, k]) => { g.fillStyle = col; g.fillRect(0, k * 12, 1024, 12); g.fillRect(0, 124 + k * 12, 1024, 12); });
     g.fillStyle = "#e8b830"; g.font = "900 72px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("CONTRAT SOCIAL HI-FI", 512, 74);
+    g.font = "900 92px system-ui, sans-serif"; g.fillText("RUDE BOYS", 512, 72);
     g.fillStyle = "#f4f1e8"; g.font = "700 20px ui-monospace, monospace"; g.fillText("SOUND SYSTEM · ROOTS · DUB · GENEVE", 512, 112);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; texs.push(t); return t;
   }
@@ -479,7 +479,7 @@ export function makeSoundSystem(G) {
     if (dt) stepSmoke(dt);
     if (G.mode() !== "play") return;
     // hello, and what the MC shouts
-    if (!greeted && dc < 70) { greeted = true; G.banner("CONTRAT SOCIAL HI-FI", "SOUND SYSTEM · COLLEGE ROUSSEAU · ONE LOVE", 3000, "rocket"); }
+    if (!greeted && dc < 70) { greeted = true; G.banner("RUDE BOYS", "SOUND SYSTEM · COLLEGE ROUSSEAU · ONE LOVE", 3000, "rocket"); }
     if (dc < 45 && (mcT -= dt) <= 0) { mcT = rnd(7, 13); if (T >= pullUntil) G.pop(pick(MC_LINES), "small"); }
     // in the dance: good vibes heal you
     const [pu, pv] = UV(pl.x, pl.z), inside = pu > -10 && pu < 10 && pv > 5 && pv < 21;
