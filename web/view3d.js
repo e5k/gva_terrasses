@@ -10,6 +10,7 @@ import * as E from "./engine.js";
 import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
 import { buildCathedral, isCathedral } from "./cathedral.js";
+import { buildRhinoHorn } from "./rhino.js";
 import { buildSkatepark } from "./skatepark.js";
 import { buildReformWall, makeReformGround, makePaint, cutReformGround } from "./reformwall.js";
 import { buildChair, groundMesh, plazaMesh } from "./nations.js";
@@ -397,6 +398,14 @@ export async function create(container, opts) {
       const eg = new LineSegmentsGeometry(); eg.setPositions(rw.edges);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
       lite.reform = { m, e }; wallG.paint = paint;
+    }
+    {                                      // the red horn of the RHINO squat (rhino.js), bd des Philosophes 24
+      const h = buildRhinoHorn(groundAt0);
+      const m = new THREE.Mesh(h.geometry, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, emissive: 0x6a0c08 }));   // stays red in the shade
+      m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
+      const eg = new LineSegmentsGeometry(); eg.setPositions(h.edges);
+      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+      lite.rhino = { m, e };
     }
     if (NAT) {                             // the Broken Chair and the coloured paving of the Place des Nations
       const ch = buildChair(NAT.chair);
@@ -999,7 +1008,7 @@ export async function create(container, opts) {
       debug(name, on) {
         if (name === "ink") dbg.ink = on;
         if (name === "shadows") { renderer.shadowMap.autoUpdate = on; if (on) renderer.shadowMap.needsUpdate = true; }
-        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || []), ...(lite.cathedral ? [lite.cathedral] : []), ...(lite.reform ? [lite.reform] : [])]) p.e.visible = on && p.m.visible;
+        if (name === "edges") for (const p of [...(lite.full || []), ...(lite.cut || []), ...(lite.cathedral ? [lite.cathedral] : []), ...(lite.reform ? [lite.reform] : []), ...(lite.rhino ? [lite.rhino] : [])]) p.e.visible = on && p.m.visible;
         if (name === "trees" && lite.forest) lite.forest.group.visible = on;
         if (name === "msaa") { rt.samples = on ? 4 : 0; rt.dispose(); }
         if (name === "pixels") { renderer.setPixelRatio(on ? 1 : 0.5); resize(); }
@@ -1063,6 +1072,7 @@ export async function create(container, opts) {
         if (lite.forest) lite.forest.group.visible = show;
         if (lite.chair) lite.chair.m.visible = lite.chair.e.visible = lite.chair.pz.visible = show;   // Place des Nations: not in 1840
         if (lite.park) lite.park.m.visible = lite.park.e.visible = show;
+        if (lite.rhino) lite.rhino.m.visible = lite.rhino.e.visible = show;      // the squat came in 1988
         if (park) park.group.visible = show;
         if (jet) { if (!show) { jet.was = jet.points.visible; jet.setOn(false); } else if (jet.was !== undefined) { jet.setOn(jet.was); delete jet.was; } }
         for (const t of tiles) { for (const g of Object.values(t.geoms)) g?.dispose?.(); t.geoms = {}; t.lod = 0; }

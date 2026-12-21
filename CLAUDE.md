@@ -464,3 +464,8 @@ to 2026 ("RETOUR EN 2026"). New game / quit / 1840 always return to today.
 - Club kick drum through the walls within 45 m of K-Bar / Piment Rouge / L'Étage in 2006.
 - Debug `?mode=shoot&debug` -> `__shoot.ar`: apply(bool) swaps without the cinematic, start(), at(t) freezes the glitch,
   look([x,y,z],[tx,ty,tz]) / look(null) free camera for screenshots, B, todays, tape, ramp(), agora().
+## RHINO squat horn (2026-12-21, branch rhino-horn)
+`web/rhino.js` draws the red papier-mâché horn of the RHINO squat (1988-2007, hung 28 Sept 1997) back on bd des Philosophes 24
+in the drawn model: on the cut corner facing the crossing with bd de la Tour (scene 2147.2/2831.1, normal NW), base 5.5 m up,
+sticks out ~2.5 m and curls up ~4 m (photo: Commons "RHINO (Geneva) 01.JPG"). Tube along a cubic Bézier, toon red with a little
+emissive so it stays red in the shade. Hidden in 1840 (`setEra`).
