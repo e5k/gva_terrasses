@@ -1318,10 +1318,10 @@ export function startShooter(V3, app) {
     setVM(geo) { vm.geometry = geo; },
   });
 
-  // spitting from the Tour de la RTS (spit.js): a lift at the foot of the tower takes you to the roof, the forecourt is 64 m below
+  // spitting from the Tour du Molard (spit.js): a door at the foot of the tower takes you to the top, the Place du Molard ~21 m below
   const spit = makeSpit({
     THREE, scene, camera, vox, toon, rnd, clamp, pl, sph, emit, noise, tone, sfx, q, groundAt, surfaceAt, solid, free, standSpot, EYE,
-    blocks: X.blocks, lv: (e, n) => X.lv95ToScene(e, n), touch: TOUCH, audioIO: () => audio() && { ac, master },
+    blocks: X.blocks, lv: (e, n) => X.lv95ToScene(e, n), touch: TOUCH, audioIO: () => audio() && { ac, master }, dirty: () => X.dirty(),
     mode: () => mode, firing: () => firing, score: () => score, busy: () => swans.active || balloons?.active || tomatoes.active || golf.active || brawl.active || fishing.active || !!perch || past,
     banner, pop, flash, hud, kick: k => { recoil = Math.max(recoil, k); },
     addScore: n => { score += n; hud(); }, heal: n => { pl.hp = Math.min(100, pl.hp + n); hud(); },
@@ -2143,7 +2143,7 @@ export function startShooter(V3, app) {
     }
     pl.bob += Math.hypot(mx, mz) * n * (boostT > 0 ? 1.9 / BOOST.k : 1.9);
   }
-  function spitLook(dt) {                // up the RTS tower: no walking, lean over the parapet (±75° along it, down to the foot)
+  function spitLook(dt) {                // up the Tour du Molard: no walking, lean over the parapet (±75° along it, down to the foot)
     const k = camera.fov / 70;
     pitch = clamp(pitch + ((KEYS.has("ArrowUp") || KEYS.has("KeyW") ? 1 : 0) - (KEYS.has("ArrowDown") || KEYS.has("KeyS") ? 1 : 0)) * 1.1 * k * dt, -1.52, 0.4);
     yaw += ((KEYS.has("ArrowRight") || KEYS.has("KeyD") ? 1 : 0) - (KEYS.has("ArrowLeft") || KEYS.has("KeyA") ? 1 : 0)) * 1.6 * k * dt;
@@ -2198,7 +2198,7 @@ export function startShooter(V3, app) {
       if ((mapT -= dt) <= 0) { mapT = 0.1; drawMap(); }
       return;
     }
-    if (spit.tick(dt)) return;           // in the lift of the Tour de la RTS: spit.js has the camera
+    if (spit.tick(dt)) return;           // going up or down the Tour du Molard: spit.js has the camera
     if (SG.tick(dt, now)) return;        // sitting on the blanket: the stargazing view owns the camera
     if (JL.tick(dt, now)) return;        // on the Jet d'eau: the launch map or the flight owns the camera
     if (perchTick(dt, now)) return;      // climbing up or down the tower of Saint-Pierre

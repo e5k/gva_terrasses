@@ -1,21 +1,22 @@
-// "Crachats depuis la tour": a side game inside the street shooter (shooter.js), at the Tour de la RTS, quai
-// Ernest-Ansermet 20. A lift door at the foot of the tower's south-west face takes you to the roof (a short ride up the
-// façade). Up there you lean over the parapet, 64 m above the forecourt, and spit on the people walking past below.
-// Aim at the ground and click: the gob is sent to land under the crosshair in still air, but it falls for ~3.5 s and
-// the wind pushes it, so you lead your target and allow for the wind (a green ring shows where it will really land).
+// "Crachats depuis la tour": a side game inside the street shooter (shooter.js), at the Tour du Molard, the old harbour
+// tower at the lake end of the Place du Molard (moved there from the 64 m Tour de la RTS: too high, too hard, and only a
+// dead-end forecourt below). A lift door at the foot of the tower's south face takes you up (a short ride up the outside).
+// Up there you lean over the parapet, ~21 m above the square, and spit on the people walking up and down it.
+// Aim at the ground and click: the gob is sent to land under the crosshair in still air, but it falls for ~2 s and
+// the wind pushes it, so you lead your target and allow for the wind (a bright ring shows where it will really land).
 // Hold before releasing to work up a bigger one (easier to hit with).
 // Three hits in a row load a GLAIRE: an enormous gob that splatters everyone within ~2 m.
 // People: passers-by, joggers, grannies with shopping bags, tourists photographing the tower (in the eye: x3),
 // umbrellas (it bounces off), a reporter, the odd Nazi (x3) and a municipal police officer (whistles, scores like anyone).
-// 60 s round, E / DESCENDRE / Esc-menu to stop early. Villains are paused while you are up there.
+// 60 s round, E / DESCENDRE to stop early. Villains are paused while you are up there.
 //
 // Everything is made once; shooter.js passes its helpers in G, calls update() every frame and tick() first (the
 // lift owns the camera while it moves).
 import { polParts } from "./politicians.js";
 
 const DRAG = 0.15, VMAX = 14, FOV0 = 46, FOV1 = 22, ROUND = 60, SHOW_D = 260, MAXG = 12, MAXD = 70, GLAIRE_R = 2.1;
-const TOWER = [2499438, 1116948];                 // LV95, roughly the middle of the Tour de la RTS (scene ~1188/2802)
-const FACE_DIR = [-0.646, 0.765];                 // the face to use: the south-west one, over the forecourt
+const TOWER = [2500393, 1117763];                 // LV95, the Tour du Molard (SITG outline ~7 x 7 m, 20.8 m; scene ~2143/1987)
+const FACE_DIR = [-0.35, 0.94];                   // the face to use: the south one, looking down the Place du Molard
 const GOB = 0xd6e6a6, GOB2 = 0xf4f7e2, GLAIRE = 0xb9d84a, GLAIRE2 = 0x8fb83a, SLIME = 0xc8dc8a;
 const LINES = [
   "HE! LA-HAUT!", "IL PLEUT?", "BEURK!", "C'EST QUOI CE TRUC?!", "MA DOUDOUNE TOUTE NEUVE!", "UN PIGEON?", "NON MAIS CA VA PAS?!",
@@ -52,14 +53,14 @@ export function makeSpit(G) {
   // ------------------------------------------------------------ the tower, its face, the lanes below
   const [tcx, tcz] = G.lv(...TOWER);
   const inside = (r, x, z) => { let c = false; for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) { const x1 = r[2 * i], z1 = r[2 * i + 1], x2 = r[2 * j], z2 = r[2 * j + 1]; if ((z1 > z) !== (z2 > z) && x < (x2 - x1) * (z - z1) / (z2 - z1) + x1) c = !c; } return c; };
-  const blk = G.blocks.find(b => b[1] - b[0] > 45 && inside(b[2][0], tcx, tcz));
+  const blk = G.blocks.find(b => b[1] - b[0] > 12 && inside(b[2][0], tcx, tcz));
   if (!blk) return stub;
   const ring = blk[2][0], top = blk[1];
   let face = null;
   { const n = ring.length / 2; let cx = 0, cz = 0; for (let i = 0; i < n; i++) { cx += ring[2 * i]; cz += ring[2 * i + 1]; } cx /= n; cz /= n;
     for (let i = 0; i < n; i++) {
       const ax = ring[2 * i], az = ring[2 * i + 1], bx = ring[2 * ((i + 1) % n)], bz = ring[2 * ((i + 1) % n) + 1], L = Math.hypot(bx - ax, bz - az);
-      if (L < 15) continue;
+      if (L < 4) continue;
       const dx = (bx - ax) / L, dz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
       let nx = -dz, nz = dx; if (nx * (mx - cx) + nz * (mz - cz) < 0) { nx = -nx; nz = -nz; }
       const s = nx * FACE_DIR[0] + nz * FACE_DIR[1];
@@ -71,15 +72,24 @@ export function makeSpit(G) {
   const door = (() => { for (let d = 0.6; d < 10; d += 0.25) { const x = mx + NX * d, z = mz + NZ * d; if (free(x, z, 0.45)) return [x, z]; } return G.standSpot(mx + NX * 2, mz + NZ * 2); })();
   const [hx, hz] = door, home = { x: hx, z: hz };
   // lanes: lines parallel to the face, 3-22 m out, as long as the ground is open (longest free run on each)
+  // lanes: straight lines on open ground, the longest free run of each. "along" lanes run away from the tower down the
+  // square (people walk towards you or away), "cross" lanes run parallel to the face across it
   const lanes = [];
-  for (let o = 3; o <= 22 && lanes.length < 6; o += 1) {
-    if (lanes.some(l => Math.abs(l.o - o) < 2.5)) continue;
-    let best = null, run = null;
-    for (let s = -32; s <= 32; s += 0.5) {
-      const x = mx + NX * o + DX * s, z = mz + NZ * o + DZ * s;
-      if (free(x, z, 0.35)) { if (!run) run = [s, s]; run[1] = s; if (!best || run[1] - run[0] > best[1] - best[0]) best = [...run]; } else run = null;
+  const run = (px, pz, ux, uz, s0, s1) => {
+    let best = null, cur = null;
+    for (let s = s0; s <= s1; s += 0.5) {
+      if (free(px + ux * s, pz + uz * s, 0.35)) { if (!cur) cur = [s, s]; cur[1] = s; if (!best || cur[1] - cur[0] > best[1] - best[0]) best = [...cur]; } else cur = null;
     }
-    if (best && best[1] - best[0] >= 14) lanes.push({ o, a: [mx + NX * o + DX * best[0], mz + NZ * o + DZ * best[0]], b: [mx + NX * o + DX * best[1], mz + NZ * o + DZ * best[1]] });
+    return best && { a: [px + ux * best[0], pz + uz * best[0]], b: [px + ux * best[1], pz + uz * best[1]], len: best[1] - best[0], s0: best[0] };
+  };
+  for (let j = -9; j <= 9; j += 2.25) {
+    const r = run(mx + DX * j, mz + DZ * j, NX, NZ, 1.5, 70);
+    if (r && r.len >= 15 && r.s0 < 10 && !lanes.some(l => l.along && Math.abs(l.j - j) < 2)) lanes.push({ ...r, along: true, j });
+  }
+  for (let o = 3; o <= 26; o += 1) {
+    if (lanes.some(l => !l.along && Math.abs(l.o - o) < 3)) continue;
+    const r = run(mx + NX * o, mz + NZ * o, DX, DZ, -25, 25);
+    if (r && r.len >= 9) lanes.push({ ...r, o });
   }
   if (!lanes.length) return stub;
   // where you stand up there: leaning over the parapet in the middle of the face
@@ -88,8 +98,8 @@ export function makeSpit(G) {
 
   // ------------------------------------------------------------ models
   const geos = [], mk = list => { const g = vox(list); geos.push(g); return g; };
-  const STEEL = 0x9aa3a8, STEEL2 = 0x7d868b, FRAME = 0x3a3f44, AMBER = 0xe8a23a;
-  // the lift: brushed steel double door in a dark frame, a lit call button and a "TOIT" arrow plate
+  const STEEL = 0x5e3b22, STEEL2 = 0x4a2e1a, FRAME = 0xcfc2a6, AMBER = 0xe8a23a;   // an oak double door in a stone frame (old tower)
+  // the door: oak double door in a stone frame, a lit bell push and an arrow plate pointing up
   const doorList = [[-1.2, 0, -0.05, 1.2, 2.6, 0.12, FRAME], [-1.0, 0, 0.1, -0.02, 2.35, 0.16, STEEL], [0.02, 0, 0.1, 1.0, 2.35, 0.16, STEEL2],
     [1.35, 1.1, 0.05, 1.6, 1.5, 0.14, FRAME], [1.42, 1.22, 0.14, 1.53, 1.36, 0.17, AMBER],
     [-0.6, 2.75, 0.05, 0.6, 3.15, 0.12, K], [-0.1, 2.82, 0.12, 0.1, 3.08, 0.14, AMBER], [-0.2, 2.92, 0.12, 0.2, 2.96, 0.14, AMBER]];
@@ -97,8 +107,9 @@ export function makeSpit(G) {
   doorMesh.position.set(mx + NX * 0.02, G.groundAt(hx, hz), mz + NZ * 0.02); doorMesh.rotation.y = Math.atan2(NX, NZ);
   // the parapet you lean over (the drawn tower has a flat roof)
   const PAR = 0xbfb8a6, parList = [];
-  for (let s = -7; s < 7; s += 1) parList.push([s, 0, -0.35, s + 1, 1.0, -0.05, s % 2 ? PAR : 0xb2ab98]);
-  parList.push([-7, 1.0, -0.4, 7, 1.08, 0.0, 0xd8d2c2]);
+  const hw = Math.min(7, face.L / 2);
+  for (let s = -hw, k = 0; s < hw - 0.01; s += 1, k++) parList.push([s, 0, -0.35, Math.min(hw, s + 1), 1.0, -0.05, k % 2 ? PAR : 0xb2ab98]);
+  parList.push([-hw, 1.0, -0.4, hw, 1.08, 0.0, 0xd8d2c2]);
   const parMesh = new THREE.Mesh(mk(parList), toon({ emissive: 0x6a6a6a })); scene.add(parMesh);
   parMesh.position.set(mx, top, mz); parMesh.rotation.y = Math.atan2(NX, NZ);
   // gobs: a frothy blob, and the great GLAIRE
@@ -115,8 +126,14 @@ export function makeSpit(G) {
   const stainGeo = mk([[-0.07, -0.05, -0.04, 0.07, 0.05, 0.05, SLIME], [-0.04, -0.12, -0.03, 0.04, 0.0, 0.05, SLIME], [-0.02, -0.03, 0.04, 0.03, 0.02, 0.06, GOB2]]);
   const stainMat = toon({ emissive: 0xb0b0b0 });
   // where it will land: a thin green ring on the ground
-  const aimRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.92, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb9e85a, transparent: true, opacity: 0.55, depthWrite: false }));
-  aimRing.visible = false; aimRing.renderOrder = 2; scene.add(aimRing);
+  // drawn over everything (no depth test: view3d puts it on the overlay layer, after the ink) with a dark rim, so it
+  // stays readable on sunlit paving, in building shadows and at night
+  const aimRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.85, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb9e85a, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+  const aimRim = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.97, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0a1a12, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }));
+  const aimDot = new THREE.Mesh(new THREE.CircleGeometry(0.12, 12).rotateX(-Math.PI / 2), aimRing.material);
+  aimRim.renderOrder = 20; aimRing.renderOrder = 21; aimDot.renderOrder = 21; aimRing.add(aimRim, aimDot);
+  for (const o of [aimRing, aimRim, aimDot]) o.layers.set(1);
+  aimRing.visible = false; scene.add(aimRing); G.dirty?.();
   const emptyGeo = mk([[0, -0.6, 0, 0.001, -0.599, 0.001, 0x000000]]);   // nothing in your hands
 
   // ------------------------------------------------------------ people
@@ -160,7 +177,7 @@ export function makeSpit(G) {
     return a;
   });
   function rig(kind) {
-    const R = outfit(kind), P = parts(R), root = new THREE.Group(), s = (R.f ? 0.95 : 1) * 1.2;   // a touch larger than life, to be seen from 64 m
+    const R = outfit(kind), P = parts(R), root = new THREE.Group(), s = (R.f ? 0.95 : 1) * 1.1;   // a touch larger than life, to be seen from up there
     const m = (g, x, y, z, par = root) => { const o = new THREE.Mesh(g, pmat); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
     const body = m(mk(P.body), 0, 0, 0), head = m(mk(P.head), 0, 1.47, 0);
     const armL = m(mk(P.armL), -0.31, 1.41, 0), armR = m(mk(P.armR), 0.31, 1.41, 0);
@@ -211,7 +228,7 @@ export function makeSpit(G) {
     if (!c.length) return;
     const tot = c.reduce((s, p) => s + KINDS.find(k => k[0] === p.kind)[1], 0); let r = Math.random() * tot, p = c[0];
     for (const q of c) { r -= KINDS.find(k => k[0] === q.kind)[1]; if (r <= 0) { p = q; break; } }
-    const L = pick(lanes), fw = Math.random() < 0.5, [a, b] = fw ? [L.a, L.b] : [L.b, L.a], j = rnd(-0.6, 0.6);
+    const al = lanes.filter(l => l.along), L = al.length && Math.random() < 0.65 ? pick(al) : pick(lanes), fw = Math.random() < 0.5, [a, b] = fw ? [L.a, L.b] : [L.b, L.a], j = rnd(-0.6, 0.6);
     clearStains(p); p.hits = 0; p.root.visible = true; p.lane = L;
     p.x = a[0] + NX * j; p.z = a[1] + NZ * j; p.end = [b[0] + NX * j, b[1] + NZ * j]; p.y = G.surfaceAt(p.x, p.z);
     const k = KINDS.find(q => q[0] === p.kind); p.speed = rnd(k[2], k[3]);
@@ -278,10 +295,10 @@ export function makeSpit(G) {
     const a = rnd(0, Math.PI * 2), w = rnd(0.4, 2.2); wind = [Math.cos(a) * w, Math.sin(a) * w];
     G.onEnter(emptyGeo);
     camera.getWorldDirection(fwd);
-    lift = { dir: "up", t: 0, dur: 3.6, from: camera.position.clone(), yawS: Math.atan2(fwd.x, -fwd.z), y0: camera.position.y };
+    lift = { dir: "up", t: 0, dur: 2.8, from: camera.position.clone(), yawS: Math.atan2(fwd.x, -fwd.z), y0: camera.position.y };
     G.setMode("lift"); ding();
     G.noise(3.2, 200, 700, 0.6, 0.12, "bandpass");
-    G.banner("TOUR DE LA RTS", "ASCENSEUR POUR LE TOIT... 17 ETAGES", 2400, "rocket");
+    G.banner("TOUR DU MOLARD", "ON MONTE EN HAUT DE LA TOUR...", 2000, "rocket");
   }
   function arriveTop() {
     lift = null; onTop = true;
@@ -373,8 +390,8 @@ export function makeSpit(G) {
       if (!p.root.visible || p.state === "in") continue;
       const d = Math.hypot(x - p.x, z - p.z), s = p.s;
       if (p.brolly && d < 0.62 + r && y > p.y + 2.0 * s && y < p.y + 2.35 * s) return { p, brolly: true };
-      if (d > 0.36 + r || y < p.y || y > p.y + 1.85 * s + r) continue;
-      return { p, head: d < 0.2 + r * 0.3 && y > p.y + 1.45 * s };
+      if (d > 0.48 + r || y < p.y || y > p.y + 1.85 * s + r) continue;
+      return { p, head: d < 0.25 + r * 0.3 && y > p.y + 1.45 * s };
     }
     return null;
   }
@@ -457,8 +474,8 @@ export function makeSpit(G) {
     }
     aimRing.position.set(sim.x, Math.max(G.groundAt(sim.x, sim.z), G.surfaceAt(sim.x, sim.z)) + 0.06, sim.z);
     aimRing.scale.setScalar(glaire ? GLAIRE_R / 0.8 : 1);
-    aimRing.material.opacity = pressed ? 0.9 : 0.6;
-    aimRing.material.color.setHex(glaire ? 0xf2e23a : 0xa8f04a);
+    aimRing.material.opacity = pressed ? 1 : 0.8 + 0.2 * Math.sin(performance.now() / 120);
+    aimRing.material.color.setHex(glaire ? 0xffe83a : 0xc8ff5a);
   }
 
   // ------------------------------------------------------------ per frame
@@ -492,7 +509,7 @@ export function makeSpit(G) {
     if (!active) {
       homeCool = Math.max(0, homeCool - dt);
       if (dHome > 5) away = true;
-      if (play && !greeted && dHome < 50) { greeted = true; G.banner("TOUR DE LA RTS", "L'ASCENSEUR DU TOIT EST OUVERT... ON MONTE CRACHER?", 3000, "rocket"); }
+      if (play && !greeted && dHome < 50) { greeted = true; G.banner("TOUR DU MOLARD", "LA PORTE DE LA TOUR EST OUVERTE... ON MONTE CRACHER?", 3000, "rocket"); }
       if (play && dt && dHome < 30 && Math.random() < dt * 6) G.emit(hx + rnd(-0.8, 0.8), G.groundAt(hx, hz) + rnd(0.2, 2.2), hz + rnd(-0.8, 0.8), 0, 0.8, 0, 0xe8a23a, 0.8, 0, false);
       if (play && dt && away && homeCool <= 0 && dHome < 2.2 && !G.busy()) enter();
       if (dt) stepGobs(dt);
@@ -539,7 +556,7 @@ export function makeSpit(G) {
       get timeLeft() { return timeLeft; }, set timeLeft(v) { timeLeft = v; }, get hits() { return hits; }, get combo() { return combo; }, get glaire() { return glaire; }, set glaire(v) { glaire = v; } },
     dispose() {
       for (const o of [doorMesh, parMesh, gobMesh, decMesh, glaireMesh, aimRing]) { scene.remove(o); o.dispose?.(); }
-      aimRing.geometry.dispose(); aimRing.material.dispose();
+      for (const o of [aimRing, aimRim, aimDot]) o.geometry.dispose(); aimRing.material.dispose(); aimRim.material.dispose();
       for (const p of pool) scene.remove(p.root);
       for (const g of geos) g.dispose();
     },
