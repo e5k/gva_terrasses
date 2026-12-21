@@ -469,6 +469,8 @@ to 2026 ("RETOUR EN 2026"). New game / quit / 1840 always return to today.
 in the drawn model: on the cut corner facing the crossing with bd de la Tour (scene 2147.2/2831.1, normal NW), base 5.5 m up,
 sticks out ~2.5 m and curls up ~4 m (photo: Commons "RHINO (Geneva) 01.JPG"). Tube along a cubic Bézier, toon red with a little
 emissive so it stays red in the shade. Hidden in 1840 (`setEra`).
+Tag "ZAPPELLI, FILS DE ZAPPELLI" (Seb's text; the procureur who had it evicted) + squat sign: canvas texture on a plane 6 cm
+in front of the Philosophes façade (`RHINO_TAG`, 11 x 3 m, 0.9 m up), MeshToon with emissiveMap so it reads in the shade.
 
 ## Sky-signal kung-fu allies (2026-12-21, branch sky-allies)
 `web/allies.js` (shooter, hooks next to the Artamis ones). Four theatre searchlights with a "SIGNAL / APPEL AUX MAITRES" plate,

@@ -10,7 +10,7 @@ import * as E from "./engine.js";
 import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
 import { buildCathedral, isCathedral } from "./cathedral.js";
-import { buildRhinoHorn } from "./rhino.js";
+import { buildRhinoHorn, buildRhinoTag } from "./rhino.js";
 import { buildSkatepark } from "./skatepark.js";
 import { buildReformWall, makeReformGround, makePaint, cutReformGround } from "./reformwall.js";
 import { buildChair, groundMesh, plazaMesh } from "./nations.js";
@@ -405,7 +405,8 @@ export async function create(container, opts) {
       m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
       const eg = new LineSegmentsGeometry(); eg.setPositions(h.edges);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
-      lite.rhino = { m, e };
+      const tag = buildRhinoTag(groundAt0); scene.add(tag);   // "Zappelli, fils de Zappelli" on the Philosophes façade
+      lite.rhino = { m, e, tag };
     }
     if (NAT) {                             // the Broken Chair and the coloured paving of the Place des Nations
       const ch = buildChair(NAT.chair);
@@ -1072,7 +1073,7 @@ export async function create(container, opts) {
         if (lite.forest) lite.forest.group.visible = show;
         if (lite.chair) lite.chair.m.visible = lite.chair.e.visible = lite.chair.pz.visible = show;   // Place des Nations: not in 1840
         if (lite.park) lite.park.m.visible = lite.park.e.visible = show;
-        if (lite.rhino) lite.rhino.m.visible = lite.rhino.e.visible = show;      // the squat came in 1988
+        if (lite.rhino) lite.rhino.m.visible = lite.rhino.e.visible = lite.rhino.tag.visible = show;      // the squat came in 1988
         if (park) park.group.visible = show;
         if (jet) { if (!show) { jet.was = jet.points.visible; jet.setOn(false); } else if (jet.was !== undefined) { jet.setOn(jet.was); delete jet.was; } }
         for (const t of tiles) { for (const g of Object.values(t.geoms)) g?.dispose?.(); t.geoms = {}; t.lod = 0; }

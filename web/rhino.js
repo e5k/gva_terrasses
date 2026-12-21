@@ -48,3 +48,59 @@ export function buildRhinoHorn(groundAt) {
   for (let k = 0; k < rim.length - 1; k++) edges.push(P[rim[k]], P[rim[k] + 1], P[rim[k] + 2], P[rim[k + 1]], P[rim[k + 1] + 1], P[rim[k + 1] + 2]);
   return { geometry: g, edges };
 }
+
+// Spray-painted tag on the façade along the boulevard des Philosophes, at the height of the ground-floor windows:
+// "ZAPPELLI, FILS DE ZAPPELLI" (the procureur général who had the squat evicted in 2007, Seb's text).
+// Wall: the outline edge (2149.9, 2828.4) -> (2170.1, 2830.7) of blocks.json, outward normal to the north.
+export const RHINO_TAG = { a: [2149.9, 2828.4], b: [2170.1, 2830.7], at: 0.5, w: 11, h: 3, y: 0.9 };
+
+function tagCanvas() {
+  const c = document.createElement("canvas"); c.width = 2048; c.height = 560;
+  const g = c.getContext("2d");
+  let s = 7;                                            // fixed seed: the tag looks the same every load
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  g.lineJoin = "round"; g.textBaseline = "alphabetic"; g.textAlign = "center";
+  const line = (text, y, px, fill, rot) => {
+    g.save(); g.translate(1024, y); g.rotate(rot);
+    g.font = `italic 900 ${px}px "Arial Black", "Impact", "Helvetica Neue", sans-serif`;
+    while (g.measureText(text).width > 1900 && px > 40) { px -= 6; g.font = `italic 900 ${px}px "Arial Black", "Impact", sans-serif`; }
+    const wd = g.measureText(text).width;
+    // overspray halo, black outline, fill
+    g.shadowColor = "rgba(20,10,30,0.55)"; g.shadowBlur = 22;
+    g.strokeStyle = "#111"; g.lineWidth = px * 0.11; g.strokeText(text, 0, 0);
+    g.shadowBlur = 0; g.fillStyle = fill; g.fillText(text, 0, 0);
+    // drips from the bottom of the letters
+    g.fillStyle = fill; g.strokeStyle = "#111"; g.lineWidth = 3;
+    for (let k = 0; k < 14; k++) {
+      const x = -wd / 2 + rnd() * wd, len = 20 + rnd() ** 2 * 120, r = 4 + rnd() * 4;
+      g.beginPath(); g.moveTo(x - r, px * 0.05); g.lineTo(x - r * 0.7, px * 0.05 + len); g.arc(x, px * 0.05 + len, r * 0.8, Math.PI, 0, true);
+      g.lineTo(x + r, px * 0.05); g.closePath(); g.fill();
+    }
+    g.restore();
+  };
+  line("ZAPPELLI,", 230, 220, "#e8322a", -0.035);
+  line("FILS DE ZAPPELLI", 470, 190, "#e8322a", -0.02);
+  // the squatters' sign after the text: a circle crossed by a zigzag arrow
+  g.strokeStyle = "#111"; g.lineWidth = 16; g.lineCap = "round"; g.beginPath(); g.arc(1930, 150, 70, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(1870, 215); g.lineTo(1935, 150); g.lineTo(1915, 130); g.lineTo(1990, 85); g.stroke();
+  g.beginPath(); g.moveTo(1960, 82); g.lineTo(1993, 83); g.lineTo(1985, 115); g.stroke();
+  return c;
+}
+
+export function buildRhinoTag(groundAt) {
+  const THREEns = THREE;
+  const { a, b, at, w, h, y } = RHINO_TAG;
+  const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
+  const nx = uz, nz = -ux;                              // outward (north)
+  const cx = a[0] + dx * at + nx * 0.06, cz = a[1] + dz * at + nz * 0.06;
+  const g0 = groundAt(cx + nx * 1.5, cz + nz * 1.5);  // pavement in front
+  const tex = new THREEns.CanvasTexture(tagCanvas()); tex.colorSpace = THREEns.SRGBColorSpace; tex.anisotropy = 4;
+  const geo = new THREEns.PlaneGeometry(w, h);
+  const m = new THREEns.Mesh(geo, new THREEns.MeshToonMaterial({ map: tex, transparent: true, depthWrite: false,
+    emissive: 0x777777, emissiveMap: tex,   // spray paint stays bright in the shade
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+  m.position.set(cx, g0 + y + h / 2, cz);
+  m.rotation.y = Math.atan2(nx, nz);                    // plane faces +z by default -> turn it to the wall normal
+  m.receiveShadow = true;
+  return m;
+}
