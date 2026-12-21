@@ -666,7 +666,9 @@ export function makeVolcano(G) {
 
   // ash fall where you stand: under the plume, downwind
   function ashFall(dt) {
-    if (!state.on && (now0() - plumeU.uT1.value * 1000) > 40000) return 0;
+    // only while it erupts, or for 40 s after it stopped (uT1 is 1e9 until the first stop: never use it alone)
+    if (plumeU.uT0.value > 1e8) return 0;
+    if (!state.on && (plumeU.uT1.value > 1e8 || now0() - plumeU.uT1.value * 1000 > 40000)) return 0;
     const W = windNow(), ws = Math.hypot(W.x, W.y), dx = pl.x - vx, dz = pl.z - vz, d = Math.hypot(dx, dz);
     let k = 0;
     if (ws > 0.5) {
@@ -677,11 +679,13 @@ export function makeVolcano(G) {
     const elapsed = (now0() - state.t0) / 1000;                    // ash needs time to come down
     k *= clamp((elapsed - 8) / 20, 0, 1);
     for (let i = 0; i < k * 60 * dt; i++) {
+      ashN++;
       G.emit(pl.x + rnd(-9, 9), pl.y + rnd(2, 7), pl.z + rnd(-9, 9), W.x * 0.8 + rnd(-0.3, 0.3), rnd(-0.6, -0.2), W.y * 0.8 + rnd(-0.3, 0.3), ASH[(Math.random() * 3) | 0], rnd(3, 5), 0.15, false);
     }
     return k;
   }
   const now0 = () => performance.now();
+  let ashN = 0;                          // ash flakes emitted (debug)
 
   // ------------------------------------------------------------ per frame (play)
   let hurtT = 0;
@@ -742,7 +746,7 @@ export function makeVolcano(G) {
       state, flows, sw, front, vent: [vx, vz], bolt, glow, plume, pyro, cone, get strike() { return strike; }, pull, plumeU, onLava, makeBolt: hold => makeBolt(performance.now(), hold), launchBomb, trace,
       at(t) { if (state.cine) state.cine.fixed = t; },
       skip(to) { if (state.cine) state.cine.now0 = performance.now() - (to ?? state.cine.T - 0.01) * 1000; },
-      advance(m) { for (const f of flows) f.front = Math.min(f.len, f.front + m); },
+      ashCount: () => ashN, advance(m) { for (const f of flows) f.front = Math.min(f.len, f.front + m); },
     },
     dispose() {
       reset();
