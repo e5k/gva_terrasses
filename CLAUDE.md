@@ -475,7 +475,7 @@ emissive so it stays red in the shade. Hidden in 1840 (`setEra`).
 stood 0.7 m out from the nearest wall at run time: place de Cornavin 3, place du Bourg-de-Four 1, rue de Carouge 50, place des
 Eaux-Vives 1 (SITG CAD_ADRESSE). Walk into one: mode "allies" (allies.js owns the camera, letterbox, HUD hidden by `.kfcine`):
 the beam (additive cone, vertex-colour fade) throws an original emblem (honeycomb, bee, two crossed sabres; `drawEmblem`,
-a Sprite 200 m wide, 330 m up and 150 m out from the wall; if web/data/emblem.png exists it replaces the bee, recoloured as a
+a Sprite 200 m wide, 330 m up and 150 m out from the wall; if web/data/emblem.png exists it replaces the bee (Seb supplied his own logo image, 2026-12-21), recoloured as a
 shadow in the light) on the clouds; cut to the ground; a master drops out of the sign
 (3 somersaults, decelerating = slow motion), three-point landing with a crack star and a ring (knocks back villains within 7 m),
 a title card (red sun, name, subtitle), back to your eyes at 7.8 s. Then 60 s at your side (HUD "NAME 60"), then a leap back
