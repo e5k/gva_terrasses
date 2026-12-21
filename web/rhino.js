@@ -7,18 +7,18 @@
 import * as THREE from "three";
 
 // scene frame (x = E - 2498250, z = 1119750 - N): middle of the cut corner, its outward normal (to the NW)
-export const RHINO = { x: 2147.2, z: 2831.1, nx: -0.707, nz: -0.707, h: 5.5 };
+export const RHINO = { x: 2147.2, z: 2831.1, nx: -0.707, nz: -0.707, h: 6, k: 2.2 };   // k: scale (the real one ~4 m, drawn ~9 m to be seen from above)
 
 const RED = [0.95, 0.13, 0.1], DARK = [0.6, 0.06, 0.05];
 
 export function buildRhinoHorn(groundAt) {
-  const { x, z, nx, nz, h } = RHINO;
+  const { x, z, nx, nz, h, k } = RHINO;
   const y0 = groundAt(x, z) + h;
   const o = new THREE.Vector3(x, y0, z), n = new THREE.Vector3(nx, 0, nz).normalize(), up = new THREE.Vector3(0, 1, 0);
   // centre line: a cubic from just inside the wall, out along the normal, curling up to the tip
-  const at = (a, b) => o.clone().addScaledVector(n, a).addScaledVector(up, b);
+  const at = (a, b) => o.clone().addScaledVector(n, a * k).addScaledVector(up, b * k);
   const curve = new THREE.CubicBezierCurve3(at(-0.3, -0.2), at(1.9, 0.0), at(2.9, 1.6), at(2.5, 4.1));
-  const NL = 48, NR = 28, R0 = 0.95;
+  const NL = 48, NR = 28, R0 = 0.95 * k;
   const radius = s => R0 * Math.pow(1 - s, 0.85) * (1 + 0.08 * Math.exp(-s * 12));   // wide base, sharp tip
   const frames = curve.computeFrenetFrames(NL, false);
   const P = [], K = [], I = [], rim = [];
@@ -87,12 +87,12 @@ function tagCanvas() {
   return c;
 }
 
-export function buildRhinoTag(groundAt) {
+export function buildRhinoTag(groundAt, off = 0.06) {
   const THREEns = THREE;
   const { a, b, at, w, h, y } = RHINO_TAG;
   const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
   const nx = uz, nz = -ux;                              // outward (north)
-  const cx = a[0] + dx * at + nx * 0.06, cz = a[1] + dz * at + nz * 0.06;
+  const cx = a[0] + dx * at + nx * off, cz = a[1] + dz * at + nz * off;
   const g0 = groundAt(cx + nx * 1.5, cz + nz * 1.5);  // pavement in front
   const tex = new THREEns.CanvasTexture(tagCanvas()); tex.colorSpace = THREEns.SRGBColorSpace; tex.anisotropy = 4;
   const geo = new THREEns.PlaneGeometry(w, h);

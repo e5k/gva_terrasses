@@ -471,6 +471,8 @@ sticks out ~2.5 m and curls up ~4 m (photo: Commons "RHINO (Geneva) 01.JPG"). Tu
 emissive so it stays red in the shade. Hidden in 1840 (`setEra`).
 Tag "ZAPPELLI, FILS DE ZAPPELLI" (Seb's text; the procureur who had it evicted) + squat sign: canvas texture on a plane 6 cm
 in front of the Philosophes façade (`RHINO_TAG`, 11 x 3 m, 0.9 m up), MeshToon with emissiveMap so it reads in the shade.
+Seb couldn't find the 4 m horn, so it is drawn x2.2 (`RHINO.k`, ~9 m, base 6 m up), in both 3D styles (block after the LITE
+block in view3d.js; tag 0.6 m out in LiDAR), and the shooter's big map (M) has a red RHINO label.
 
 ## Sky-signal kung-fu allies (2026-12-21, branch sky-allies)
 `web/allies.js` (shooter, hooks next to the Artamis ones). Four theatre searchlights with a "SIGNAL / APPEL AUX MAITRES" plate,

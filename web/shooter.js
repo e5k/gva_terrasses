@@ -973,6 +973,7 @@ export function startShooter(V3, app) {
   const PLACES = [                       // today: [label, x, z, colour]
     ["CYGNES", ...ll2s(6.15460, 46.21028), "#f6f3ea"], ["JET D'EAU", ...ll2s(6.15589, 46.20737), "#7fd0e0"],
     ["TELESCOPE", ...X.lv95ToScene(2498975, 1119395), "#8fb3c2"],
+    ["RHINO", 2147.2, 2831.1, "#e8322a"],  // the squat's red horn (rhino.js)
     ...COFFEE.map(c => ["CAFE " + c.where, ...ll2s(...c.ll), "#f4f1e8"]),
   ];
   if (X.reform) PLACES.push(["BALLONS", 1968.75, 2400, "#edb957"]);

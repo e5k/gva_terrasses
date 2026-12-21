@@ -399,15 +399,6 @@ export async function create(container, opts) {
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
       lite.reform = { m, e }; wallG.paint = paint;
     }
-    {                                      // the red horn of the RHINO squat (rhino.js), bd des Philosophes 24
-      const h = buildRhinoHorn(groundAt0);
-      const m = new THREE.Mesh(h.geometry, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, emissive: 0x6a0c08 }));   // stays red in the shade
-      m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
-      const eg = new LineSegmentsGeometry(); eg.setPositions(h.edges);
-      const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
-      const tag = buildRhinoTag(groundAt0); scene.add(tag);   // "Zappelli, fils de Zappelli" on the Philosophes façade
-      lite.rhino = { m, e, tag };
-    }
     if (NAT) {                             // the Broken Chair and the coloured paving of the Place des Nations
       const ch = buildChair(NAT.chair);
       const m = new THREE.Mesh(ch.geometry, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp,
@@ -563,6 +554,16 @@ export async function create(container, opts) {
       };
     }
     lite.forest = makeForest(); lite.forest.setDate(null);
+  }
+  {                                        // the red horn of the RHINO squat (rhino.js), bd des Philosophes 24, both styles
+    const h = buildRhinoHorn(groundAt0);
+    const m = new THREE.Mesh(h.geometry, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, emissive: 0x6a0c08 }));   // stays red in the shade
+    m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
+    const eg = new LineSegmentsGeometry(); eg.setPositions(h.edges);
+    const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
+    // "Zappelli, fils de Zappelli" on the Philosophes façade (the LiDAR wall sits up to ~0.5 m further out than the outline)
+    const tag = buildRhinoTag(groundAt0, LITE ? 0.06 : 0.6); scene.add(tag);
+    lite.rhino = { m, e, tag };
   }
 
   // ---------------------------------------------------------------- terraces: footprint + screen-size marker
