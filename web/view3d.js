@@ -327,6 +327,7 @@ export async function create(container, opts) {
   let cropFog = null;
   // the outline of Saint-Pierre is kept in BL (walking, roofAt) but not drawn: cathedral.js draws it in detail
   const BLd = LITE ? BL.filter(b => !isCathedral(b)) : [];
+  let hiddenB = null;                      // hideBlocks(): today's buildings taken away (Artamis in the shooter)
   if (LITE) {
     // [[base, top, [outer, hole...]], ...] -> one non-indexed geometry. simple: one straight base edge per wall (the
     // game's cut copy); roof: another colour for the roofs (vertex colours), walls in `color`
@@ -371,8 +372,8 @@ export async function create(container, opts) {
       m.castShadow = m.receiveShadow = true; scene.add(m); pickExtra.push(m);
       const eg = new LineSegmentsGeometry(); eg.setPositions(L);
       const e = new LineSegments2(eg, edgeMat); e.frustumCulled = false; scene.add(e);
-      return { m, e, dispose() {
-        scene.remove(m, e); g.dispose(); m.material.dispose(); eg.dispose();
+      return { m, e, list, color, simple, roof, dispose() {
+        scene.remove(m, e); m.geometry.dispose(); e.geometry.dispose(); if (m.geometry !== g) g.dispose(); if (e.geometry !== eg) eg.dispose(); m.material.dispose();
         const i = pickExtra.indexOf(m); if (i >= 0) pickExtra.splice(i, 1); layersDirty = true;
       } };
     }
@@ -540,9 +541,10 @@ export async function create(container, opts) {
         },
         lod, setLow(on) { low = on; lod(); }, crop(c) { cropC = c; lod(); },
         // take away the trees for which test(x, z, crown r) is true (cut(null): all back); returns how many went
-        cut(test) {
+        cut(test, back) {
           const redo = new Set();
-          if (!test) { for (const ch of chunks) if (ch.ids.some(i => gone.has(i))) redo.add(ch); gone.clear(); }
+          if (back) { for (const ch of chunks) for (const i of ch.ids) if (gone.has(i) && test(TR[i * 8], TR[i * 8 + 1], TR[i * 8 + 4])) { gone.delete(i); redo.add(ch); } }
+          else if (!test) { for (const ch of chunks) if (ch.ids.some(i => gone.has(i))) redo.add(ch); gone.clear(); }
           else for (const ch of chunks) for (const i of ch.ids) if (!gone.has(i) && test(TR[i * 8], TR[i * 8 + 1], TR[i * 8 + 4])) { gone.add(i); redo.add(ch); }
           if (season) { for (const ch of redo) fill(ch); lod(); }
           return redo.size;
@@ -1012,7 +1014,7 @@ export async function create(container, opts) {
         for (const t of tiles) t.m.visible = !on || Math.hypot(t.cx - c.cx, t.cz - c.cz) < c.radius + tileR;
         if (!LITE) return;
         const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 8) if (Math.hypot(o[k] - c.cx, o[k + 1] - c.cz) < c.radius) return true; return false; };
-        if (on && !lite.cut) lite.cut = [lite.prisms(BLd.filter(near), new THREE.Color(...CLS[1]), true), lite.prisms(BRd.filter(near), new THREE.Color(...CLS[4]), true)];
+        if (on && !lite.cut) lite.cut = [lite.prisms((lite.cutAll = BLd.filter(near)).filter(b => !hiddenB?.(b)), new THREE.Color(...CLS[1]), true), lite.prisms(BRd.filter(near), new THREE.Color(...CLS[4]), true)];
         for (const p of lite.full) p.m.visible = p.e.visible = !on && !era;
         for (const p of lite.cut || []) p.m.visible = p.e.visible = on && !era;
         lite.forest.crop(c);
@@ -1039,7 +1041,7 @@ export async function create(container, opts) {
           }
           lite.chunks = [...groups].map(([k, list]) => {
             const [i, j] = k.split(":")[0].split(",").map(Number), ci = +k.split(":")[1];
-            return { cx: (i + 0.5) * S, cz: (j + 0.5) * S, p: lite.prisms(list, new THREE.Color(...CLS[ci]), true) };
+            return { cx: (i + 0.5) * S, cz: (j + 0.5) * S, ci, all: list, p: lite.prisms(ci === 1 && hiddenB ? list.filter(b => !hiddenB(b)) : list, new THREE.Color(...CLS[ci]), true) };
           });
         }
         lite.forest?.crop(c ? { cx: c.cx, cz: c.cz, radius: c.radius + 180 } : null);
@@ -1072,8 +1074,33 @@ export async function create(container, opts) {
       shadowSize(n) { if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
       // low-poly tree crowns (street level: trees were 60 % of the triangles)
       lowTrees(on) { lite.forest?.setLow(on); },
-      // take trees away (the volcano in the shooter): cutTrees((x, z, r) => bool), cutTrees(null) puts them all back
-      cutTrees(test) { return lite.forest?.cut(test) || 0; },
+      // take trees away (the volcano in the shooter): cutTrees((x, z, r) => bool), cutTrees(null) puts them all back;
+      // cutTrees(test, true) puts back only those (Artamis)
+      cutTrees(test, back) { return lite.forest?.cut(test, back) || 0; },
+      // Artamis (shooter): take some of today's buildings away, hideBlocks(b => bool) with b = [base, top, rings]
+      // (from `blocks`); hideBlocks(null) brings them back. The merged meshes keep their objects, so every
+      // show/hide rule above still holds: only their geometry is swapped for one built without those buildings.
+      hideBlocks(test) {
+        if (!LITE) return;
+        hiddenB = test || null;
+        // p: a prisms() part, all: every building it stands for (p.list = those it was first built with)
+        const regeo = (p, all) => {
+          const cur = { g: p.m.geometry, eg: p.e.geometry };
+          p.orig ??= { g: cur.g, eg: cur.eg, n: p.list.length };
+          if (!test && p.orig.n === all.length) { p.m.geometry = p.orig.g; p.e.geometry = p.orig.eg; }
+          else {
+            const t = lite.prisms(test ? all.filter(b => !test(b)) : all, p.color, p.simple, p.roof);
+            scene.remove(t.m, t.e); const i = pickExtra.indexOf(t.m); if (i >= 0) pickExtra.splice(i, 1); t.m.material.dispose();
+            p.m.geometry = t.m.geometry; p.e.geometry = t.e.geometry;
+          }
+          if (cur.g !== p.orig.g && cur.g !== p.m.geometry) { cur.g.dispose(); cur.eg.dispose(); }
+        };
+        const need = (p, all) => p && ((test && all.some(test)) || p.list.length !== all.length || (p.orig && p.m.geometry !== p.orig.g));
+        if (need(lite.full[0], BLd)) regeo(lite.full[0], BLd);
+        if (lite.cut && need(lite.cut[0], lite.cutAll)) regeo(lite.cut[0], lite.cutAll);
+        for (const ch of lite.chunks || []) if (ch.ci === 1 && need(ch.p, ch.all)) regeo(ch.p, ch.all);
+        layersDirty = true;
+      },
       // whole-screen colour flash, done in the ink pass (a CSS overlay over the canvas costs frames)
       flash(color, a) { if (color != null) inkMat.uniforms.tint.value.set(color); inkMat.uniforms.tintA.value = a; },
       terrace(i) { const t = T3[i]; return t && new THREE.Vector3(t.c[0], T[i].y, t.c[1]); },

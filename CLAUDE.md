@@ -440,3 +440,27 @@ the tower hit in the face x3, umbrella = blocked, municipal police scores like a
 to stop early (on touch the DESCENDRE button sits top left beside pause while perched, sniper too). Villains don't spawn while
 `spit.active`. Debug: `__shoot.spit` (enter, leave, spit(power), landingFor(yaw, pitch, power), pool, lanes, door, EYE, face,
 wind([x, z]), glaire).
+
+## Artamis before the écoquartier (2026-12-21, branch artamis)
+`web/artamis.js` (shooter, hooks next to the volcano's): a VHS tape on a plinth on the pavement south of the Jonction
+écoquartier (LV95 ~2499318/1117489, moved at run time to a spot free in both eras). Walk into it: mode "artamis", a 3.6 s
+glitch cinematic (CSS bars/scanlines over the stage, canvas jitter + hue filter, RGB-split "BACK TO THE GOOD OLD DAYS",
+year rolling 2026 -> 2006, tape-rewind sounds); at 1.55 s the block swaps to Artamis around 2006. Walk into it again: back
+to 2026 ("RETOUR EN 2026"). New game / quit / 1840 always return to today.
+- Footprints: SITG CAD_BATIMENT_HISTO, outlines valid on 1 Jan 2007 (DATEDT <= 2007 < DATRAD), embedded in `FOOT` (LV95 -
+  2499000/1117000). A383, the long building on the north edge, still stands and is not swapped. Heights, roof forms and
+  colours (`LOOK`) are read from SWISSIMAGE 2006 (wmts.geo.admin.ch swissimage-product/default/2006) and photos; venue
+  placement (`VENUES`: Galpon, Piment Rouge, L'Étage, K-Bar, Le Shark, Kinetik, Stargazer, Cyber-T, Pulp 68, ateliers,
+  Lafosse, ARTAMIS on the quai side) is a best guess, the names are real.
+- Roofs: gable / hip = eave + k * min(distance to the sides of the oriented bounding box), one planar piece per side
+  (polygon clipped by half-planes), walls split where the roof line bends. Walls carry a 64 x 8 m procedural graffiti
+  atlas (pieces, throw-ups, tags, characters, posters) mixed over the wall colour by alpha x per-building `graf`
+  (MeshToon onBeforeCompile). Doors/windows are offset patches; props: L'Étage's red outside stair, the Shark's roof
+  railing, Pulp 68's mini-ramp, L'Agora (low walls + barrels), planters, painted cars, the white scissors on the yard.
+- view3d gameCtx `hideBlocks(test | null)`: swaps the geometry of the merged building meshes (full, crop copy, phone
+  chunks) for one built without the matching blocks; the mesh objects stay, so the visibility rules are untouched.
+  `cutTrees(test, true)` puts back only the matching trees. The walk grid is stamped through shooter `setCell`
+  (today's cells saved and restored). The minimap is not repainted.
+- Club kick drum through the walls within 45 m of K-Bar / Piment Rouge / L'Étage in 2006.
+- Debug `?mode=shoot&debug` -> `__shoot.ar`: apply(bool) swaps without the cinematic, start(), at(t) freezes the glitch,
+  look([x,y,z],[tx,ty,tz]) / look(null) free camera for screenshots, B, todays, tape, ramp(), agora().
