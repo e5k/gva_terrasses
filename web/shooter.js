@@ -948,13 +948,14 @@ export function startShooter(V3, app) {
     g.imageSmoothingEnabled = false;
     g.drawImage(mapNow, -pl.x / 2, -(pl.z + (mapNow === mapBase ? NZ : 0)) / 2);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.fillRect((x - pl.x) / 2 - r, (z - pl.z) / 2 - r, 2 * r, 2 * r); };
+    const icon = (x, z, img, s) => { g.save(); g.translate((x - pl.x) / 2, (z - pl.z) / 2); g.rotate(yaw); g.imageSmoothingEnabled = true; g.drawImage(img, -s / 2, -s / 2, s, s); g.restore(); };
     for (const e of enemies) dot(e.x, e.z, "#ff4a2a", 3);
     for (const m of shownMugs) dot(m.x, m.z, "#edb957", 2.5);
     for (const c of cacheMeshes) if (!c.taken && Math.hypot(c.x - pl.x, c.z - pl.z) < 60) dot(c.x, c.z, "#f5e9cf", 4);
     for (const c of cups) if (c.m.visible) dot(c.x, c.z, "#f4f1e8", 3);
     const sk = skate?.dot(); if (sk?.show && Math.hypot(sk.x - pl.x, sk.z - pl.z) < 150) dot(sk.x, sk.z, "#b84e25", 4);
     SP.dots(dot);
-    if (!past) { swans.dots(dot); balloons?.dots(dot); tomatoes.dots(dot); spit.dots(dot); fishing.dots(dot); golf.dots(dot); brawl.dots(dot); pols.dots(dot); bank.dots(dot); PQ.dots(dot); BT.dots(dot); VO.dots(dot); AR.dots(dot); AL.dots(dot); JL.mapDot(dot); }
+    if (!past) { swans.dots(dot); balloons?.dots(dot); tomatoes.dots(dot); spit.dots(dot); fishing.dots(dot); golf.dots(dot); brawl.dots(dot); pols.dots(dot); bank.dots(dot); PQ.dots(dot); BT.dots(dot); VO.dots(dot); AR.dots(dot); AL.dots(dot, icon); JL.mapDot(dot); }
     if (!past && SN.ok && !perch && Math.hypot(SN.x - pl.x, SN.z - pl.z) < 200) dot(SN.x, SN.z, "#f5e9cf", 4);
     SG.mapDot(dot);
     if (car) {                          // the car: always on the map, pinned to its edge when far
@@ -1034,6 +1035,7 @@ export function startShooter(V3, app) {
       for (const c of cacheMeshes) if (c.id && CACHES.some(o => o.id === c.id) && !c.taken) label(c.name, c.x, c.z, "#f5e9cf");
       const sk = skate?.dot(); if (sk) label("SKATEPARK", sk.x, sk.z, "#b84e25");
       if (SN.ok) label("SNIPER", SN.x, SN.z, "#f5e9cf");
+      AL.big(px, pz, g, dpr);
     }
     { const m = SP.place(); if (m) label("MERE ROYAUME", m.x, m.z, "#f0a030"); }
     if (car) { const c = car.dot(); label(past ? "VOITURE · RETOUR EN 2026" : "VOITURE · 1840", c.x, c.z, "#c3c8cb"); }

@@ -110,11 +110,11 @@ function drawEmblem(g, S, light = true, img = null) {
     rg.addColorStop(0.8, "rgba(255,210,90,0.45)"); rg.addColorStop(1, "rgba(255,200,80,0)");
     g.fillStyle = rg; g.beginPath(); g.ellipse(c, c, S * 0.5, S * 0.42, 0, 0, 2 * Math.PI); g.fill();
   }
-  const ink = "rgba(14,10,6,0.93)", gap = light ? "rgba(255,232,140,0.95)" : "#f2c418";
+  const ink = light ? "rgba(14,10,6,0.93)" : "#15181a", gap = light ? "rgba(255,232,140,0.95)" : "#f2c418";
   if (img) {
     const k = (light ? 0.66 : 0.8) * S / Math.max(img.width, img.height), w = img.width * k, h = img.height * k;
     const t = document.createElement("canvas"); t.width = Math.ceil(w); t.height = Math.ceil(h); const tg = t.getContext("2d");
-    tg.drawImage(img, 0, 0, w, h); tg.globalCompositeOperation = "source-in"; tg.fillStyle = light ? ink : "#f2c418"; tg.fillRect(0, 0, w, h);
+    tg.drawImage(img, 0, 0, w, h); tg.globalCompositeOperation = "source-in"; tg.fillStyle = ink; tg.fillRect(0, 0, w, h);
     g.drawImage(t, c - w / 2, c - h / 2);
     return;
   }
@@ -183,13 +183,19 @@ export function makeAllies(G) {
   // emblem texture (one, shared by every sky sign) and a small one for the plates on the lights
   const embCv = document.createElement("canvas"); embCv.width = embCv.height = 512;
   const plateCv = document.createElement("canvas"); plateCv.width = 128; plateCv.height = 160;
+  const iconCv = document.createElement("canvas"); iconCv.width = iconCv.height = 64;
   function paintEmblems(img) {
     const e = embCv.getContext("2d"); e.clearRect(0, 0, 512, 512); drawEmblem(e, 512, true, img);
     const g = plateCv.getContext("2d");
-    g.fillStyle = "#15181a"; g.fillRect(0, 0, 128, 160); g.fillStyle = "#f2c418"; g.fillRect(6, 6, 116, 148); g.fillStyle = "#15181a"; g.fillRect(10, 10, 108, 140);
+    g.fillStyle = "#15181a"; g.fillRect(0, 0, 128, 160); g.fillStyle = "#f2c418"; g.fillRect(5, 5, 118, 150);
     g.save(); g.translate(14, 8); drawEmblem(g, 100, false, img); g.restore();
-    g.fillStyle = "#f2c418"; g.font = "bold 20px monospace"; g.textAlign = "center"; g.fillText("SIGNAL", 64, 128);
+    g.fillStyle = "#15181a"; g.font = "bold 20px monospace"; g.textAlign = "center"; g.fillText("SIGNAL", 64, 128);
     g.font = "bold 11px monospace"; g.fillText("APPEL AUX MAITRES", 64, 145);
+    // the map icon: the emblem in black on a yellow disc with a dark rim
+    const m = iconCv.getContext("2d"); m.clearRect(0, 0, 64, 64);
+    m.fillStyle = "#15181a"; m.beginPath(); m.arc(32, 32, 31, 0, 2 * Math.PI); m.fill();
+    m.fillStyle = "#f2c418"; m.beginPath(); m.arc(32, 32, 27, 0, 2 * Math.PI); m.fill();
+    m.save(); m.translate(5, 5); drawEmblem(m, 54, false, img); m.restore();
   }
   paintEmblems(null);
   const embTex = new THREE.CanvasTexture(embCv), plateTex = new THREE.CanvasTexture(plateCv);
@@ -717,9 +723,11 @@ export function makeAllies(G) {
   return {
     update, cineTick, reset, hide: () => hide(true),
     get active() { return !!cine; }, get ally() { return A; },
-    places: lights.map(L => ["SIGNAL", L.s.x, L.s.z, "#f2c418"]),
-    dots(dot) {
-      for (const L of lights) if (Math.hypot(L.s.x - pl.x, L.s.z - pl.z) < 260) dot(L.s.x, L.s.z, "#f2c418", 4);
+    places: lights.map(L => [" SIGNAL", L.s.x, L.s.z, "#f2c418"]),
+    big(px, pz, g, dpr) { const r = 12 * dpr; for (const L of lights) g.drawImage(iconCv, px(L.s.x) - r, pz(L.s.z) - r, 2 * r, 2 * r); },
+    // minimap: icon(x, z, canvas, px) draws an upright image there; big map: big(px, pz, g, dpr) after the labels
+    dots(dot, icon) {
+      for (const L of lights) if (Math.hypot(L.s.x - pl.x, L.s.z - pl.z) < 260) { if (icon) icon(L.s.x, L.s.z, iconCv, 20); else dot(L.s.x, L.s.z, "#f2c418", 4); }
       if (A && A.R.root.visible) dot(A.x, A.z, A.D.col, 5);
     },
     debug: {

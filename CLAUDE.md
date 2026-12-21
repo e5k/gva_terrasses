@@ -485,4 +485,4 @@ bare fists with knock-back, every 4th blow a ground pound r 6.5 m), ODB (wild ha
 GHOSTFACE (ninja, dashes instead of leaps, a blow every 0.16 s). They leap over roofs in arcs (no path finding), target the
 nearest villain within 160 m of you, follow you when there's none, can't be hurt; kills score as yours via `damage()`.
 Hidden in 1840 (the ally leaves at once). Debug `?mode=shoot&debug` -> `__shoot.al`: call(i, key), at(t), skip(), time(s),
-teleport(i), A, lights.
+teleport(i), A, lights. Black-on-yellow logo plates on the lights; the logo as an icon on the minimap and the M map (`AL.dots(dot, icon)`, `AL.big`).
