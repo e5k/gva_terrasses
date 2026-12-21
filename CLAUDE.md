@@ -469,3 +469,19 @@ to 2026 ("RETOUR EN 2026"). New game / quit / 1840 always return to today.
 in the drawn model: on the cut corner facing the crossing with bd de la Tour (scene 2147.2/2831.1, normal NW), base 5.5 m up,
 sticks out ~2.5 m and curls up ~4 m (photo: Commons "RHINO (Geneva) 01.JPG"). Tube along a cubic Bézier, toon red with a little
 emissive so it stays red in the shade. Hidden in 1840 (`setEra`).
+
+## Sky-signal kung-fu allies (2026-12-21, branch sky-allies)
+`web/allies.js` (shooter, hooks next to the Artamis ones). Four theatre searchlights with a "SIGNAL / APPEL AUX MAITRES" plate,
+stood 0.7 m out from the nearest wall at run time: place de Cornavin 3, place du Bourg-de-Four 1, rue de Carouge 50, place des
+Eaux-Vives 1 (SITG CAD_ADRESSE). Walk into one: mode "allies" (allies.js owns the camera, letterbox, HUD hidden by `.kfcine`):
+the beam (additive cone, vertex-colour fade) throws an original emblem (honeycomb, bee, two crossed sabres; `drawEmblem`,
+a Sprite 200 m wide, 330 m up and 150 m out from the wall) on the clouds; cut to the ground; a master drops out of the sign
+(3 somersaults, decelerating = slow motion), three-point landing with a crack star and a ring (knocks back villains within 7 m),
+a title card (red sun, name, subtitle), back to your eyes at 7.8 s. Then 60 s at your side (HUD "NAME 60"), then a leap back
+into the sign; that light can call again 25 s later. Never the same master twice in a row.
+Masters (fan-tribute names, original cartoon looks, Seb asked for the names): GZA (katana, arc slash 2.5 m), METHOD MAN (x1.32,
+bare fists with knock-back, every 4th blow a ground pound r 6.5 m), ODB (wild hair, steel teeth, bites; jaw is its own pivot),
+GHOSTFACE (ninja, dashes instead of leaps, a blow every 0.16 s). They leap over roofs in arcs (no path finding), target the
+nearest villain within 160 m of you, follow you when there's none, can't be hurt; kills score as yours via `damage()`.
+Hidden in 1840 (the ally leaves at once). Debug `?mode=shoot&debug` -> `__shoot.al`: call(i, key), at(t), skip(), time(s),
+teleport(i), A, lights.
