@@ -34,7 +34,7 @@ def _polys(rings_list):
 
 
 def export(cfg, dsm, dtm, far, bpolys, cover=None, margin=250.0, res=1.0):
-    e1, n1, e2, n2 = cfg.bbox
+    e1, n1, e2, n2 = cfg.scene_bbox
     x0 = max(np.floor(e1 - margin), np.ceil(dsm.x0))
     y0 = min(np.ceil(n2 + margin), np.floor(dsm.y0))
     x1 = min(np.ceil(e2 + margin), dsm.x0 + dsm.a.shape[1] * dsm.res)
@@ -162,7 +162,7 @@ def export_lite(cfg, dsm, dtm, bpolys, cover=None, margin=250.0, res=4.0, out="3
     Coordinates in the scene frame (x east, z south, metres from the grid's west/north edge).
     The sun times shown in the app come from horizon.bin (full 0.5 m LiDAR), not from this model."""
     from scipy import ndimage
-    e1, n1, e2, n2 = cfg.bbox
+    e1, n1, e2, n2 = cfg.scene_bbox
     x0 = max(np.floor(e1 - margin), np.ceil(dsm.x0))
     y0 = min(np.ceil(n2 + margin), np.floor(dsm.y0))
     x1 = min(np.ceil(e2 + margin), dsm.x0 + dsm.a.shape[1] * dsm.res)

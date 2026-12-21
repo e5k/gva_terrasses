@@ -487,3 +487,32 @@ within 5 m and aim where the villain will be (`e.walk` x leap time towards you).
 nearest villain within 160 m of you, follow you when there's none, can't be hurt; kills score as yours via `damage()`.
 Hidden in 1840 (the ally leaves at once). Debug `?mode=shoot&debug` -> `__shoot.al`: call(i, key), at(t), skip(), time(s),
 teleport(i), A, lights. Black-on-yellow logo plates on the lights; the logo as an icon on the minimap and the M map (`AL.dots(dot, icon)`, `AL.big`).
+
+## Terrace area 200 m further west (2026-12-21)
+Seb asked for the Collège Rousseau (avenue du Bouchet 16A, LV95 2498398/1119335) to be inside the sun calculation.
+`DEFAULT_BBOX` now starts at E 2'498'300 (was 2'498'500): 1292 terraces (+14, Servette / Saint-Jean side), 20 207 points.
+The 3D scenes keep their own box (`Config.scene_bbox`, the old one), so `web/data/3d` and `3dlite` were not rebuilt and
+their origin is unchanged. Only terraces3d.json (both folders), horizon(.bare).bin, terraces.json, graph.json, transit_*.json,
+meta.json and bise.json (`tools/bise.py`) were regenerated. Sampling seeds are the terrace index (`seed=i` in build.py), so
+inserting terraces reshuffles the sample points of every later terrace; this rebuild kept each existing terrace's old seed
+(matched on name + representative point), and 1220 of 1278 old terraces have byte-identical horizons (the rest differ by
+<= 0.5° in a few cells: the far-terrain raster grid moved with the box). Auberge Fédérale's pieces regrouped.
+
+## Sound system at the Collège Rousseau (2026-12-21)
+`web/soundsystem.js` (shooter, hooks next to the allies' / the Bâtie's): a fictional sound, "CONTRAT SOCIAL HI-FI", in the
+forecourt on the college's north-west façade (SITG outline face LV95 2498368.5/1119302.8 -> 2498419.4/1119359.5; frame u
+along the face, v out of it, `W2`/`UV`). Two 3 x 3 walls of scoop bass bins + mids + horns (4.6 m, at u = ±5.3, v = 3.2),
+a board on poles, a control tower (two turntables that spin, pre-amp, amp rack with VU lights, record crate), a selector
+(tam, headphones, spliff) and an MC with a mic. 12 dancers (8 on touch) skank / stomp / rock / wind on the music's beat;
+three are skinhead reggae fans, the antiracist kind, deliberately unlike the villain skin (porkpie + white tipped polo +
+sta-prest + loafers; feathercut + navy gold-tipped polo + braces + cherry boots; gingham button-down + braces).
+- Music: synthesised in WebAudio on the speakers' position (bus -> lowpass that opens as you get close -> panner -> master),
+  scheduled 0.2 s ahead on the audio clock: one-drop drums at 76 BPM, sub bass (Am | Dm G), skank on 2 and 4 into a dub
+  echo, organ bubble, dub siren; every 50-95 s when you are within 60 m the selector pulls up (rewind, cheers, horn) and
+  restarts. Heard within 170 m. The dancers' beat is the same clock (`t0`).
+- Smoke: soft sprites (Points, RGBA vertex colours, depthWrite false) from spliffs, a haze over the crowd and puffs out of
+  the bass ports on every kick; the cones push on the kick and the camera shakes a little within 25 m.
+- Nobody is a target: pistol / jet (`SS.shotAt`) and area blows (`noHarm` -> `SS.blast`) stop on them with a telling-off
+  (skins: "PAS EUX! SKINHEADS ANTIRACISTES"). Standing in the dance heals 3 HP/s ("GOOD VIBES"); villains inside the
+  ellipse round the crowd are pushed out ("NO NAZI IN THE DANCE!"). Stacks / tower / rack are stamped into the walk grid.
+  Hidden in 1840. Big map label SOUND SYSTEM. Debug `?mode=shoot&debug` -> `__shoot.ss` (people, stacks, W2, UV, pull(), beat(), smoke()).
