@@ -433,6 +433,6 @@ Spitting: the gob is aimed to land where the crosshair meets the ground in still
 time, linear drag `DRAG` towards the wind), then a random 0.4-2.2 m/s wind drifts it; a green ring shows the real landing
 (`predict`). Hold = bigger gob (larger hit radius). The tower's own face is ignored by the wall test (`wallAt`: the 1 m walk grid
 sticks out of the drawn façade). Points: body 1, head 2, Nazi x3, reporter x2, tourist photographing the tower hit in the face x3,
-umbrella = blocked, municipal police -3. 3 hits in a row load a GLAIRE (hits everyone within 2.1 m, +5 each +10). 60 s round,
+umbrella = blocked, municipal police scores like anyone (he whistles; Seb: no negative points). 3 hits in a row load a GLAIRE (hits everyone within 2.1 m, +5 each +10). 60 s round,
 end title LAMA D'OR / D'ARGENT / DE BRONZE, E / DESCENDRE to stop early. Villains don't spawn while `spit.active`.
 Debug: `__shoot.spit` (enter, leave, spit(power), landingFor(yaw, pitch, power), pool, lanes, door, EYE, face, wind([x, z]), glaire).

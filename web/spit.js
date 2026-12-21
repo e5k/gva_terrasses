@@ -6,7 +6,7 @@
 // Hold before releasing to work up a bigger one (easier to hit with).
 // Three hits in a row load a GLAIRE: an enormous gob that splatters everyone within ~2 m.
 // People: passers-by, joggers, grannies with shopping bags, tourists photographing the tower (in the eye: x3),
-// umbrellas (it bounces off), a reporter, the odd Nazi (x3) and a municipal police officer (-3, don't).
+// umbrellas (it bounces off), a reporter, the odd Nazi (x3) and a municipal police officer (whistles, scores like anyone).
 // 60 s round, E / DESCENDRE / Esc-menu to stop early. Villains are paused while you are up there.
 //
 // Everything is made once; shooter.js passes its helpers in G, calls update() every frame and tick() first (the
@@ -409,7 +409,7 @@ export function makeSpit(G) {
       for (const p of pool) {
         if (!p.root.visible || p.state === "in") continue;
         if (Math.hypot(p.x - b.x, p.z - b.z) > GLAIRE_R) continue;
-        if (p.kind === "pol") { pts -= 3; whistle(); react(p, true, p.x, p.y + 1.8, p.z, true); setTimeout(() => say(pick(BY.pol)), 300); continue; }
+        if (p.kind === "pol") whistle();
         n++; pts += 5 + (p.kind === "nazi" ? 10 : 0); react(p, true, p.x, p.y + 1.8, p.z, true);
         if (n === 1) setTimeout(() => say(pick(BY[p.kind] || LINES)), 300);
       }
@@ -424,14 +424,11 @@ export function makeSpit(G) {
     }
     if (hit?.kind === "person") {
       const p = hit.p; splat(1); goo(b.x, b.y, b.z, 18);
-      if (p.kind === "pol") {
-        combo = 0; G.addScore(-3); whistle(); react(p, hit.head, b.x, b.y, b.z, false);
-        G.pop("-300 UN AGENT!", "big"); setTimeout(() => say(pick(BY.pol)), 300); G.hud(); return;
-      }
+      if (p.kind === "pol") whistle();                      // the officer counts like anyone else (Seb), he just blows his whistle
       react(p, hit.head, b.x, b.y, b.z, false);
       const { pts, word } = scoreHit(p, hit.head);
       hits++; combo++; G.addScore(pts);
-      G.pop(`+${pts * 100} ${p.kind === "nazi" ? "UN NAZI! x3" : hit.head ? "SUR LA TETE" : pick(SPLAT)}`, hit.head || p.kind === "nazi" ? "big" : "");
+      G.pop(`+${pts * 100} ${p.kind === "nazi" ? "UN NAZI! x3" : p.kind === "pol" ? "UN AGENT!" : hit.head ? "SUR LA TETE" : pick(SPLAT)}`, hit.head || p.kind === "nazi" ? "big" : "");
       setTimeout(() => say(word), 300);
       if (combo >= 3) { combo = 0; glaire = true; G.banner("GLAIRE CHARGEE!", "TROIS DE SUITE · LA PROCHAINE VA FAIRE MAL", 1800, "rocket"); G.sfx.wave(); }
       G.hud(); return;
