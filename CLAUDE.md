@@ -482,7 +482,8 @@ a title card (red sun, name, subtitle), back to your eyes at 7.8 s. Then 60 s at
 into the sign; that light can call again 25 s later. Never the same master twice in a row.
 Masters (fan-tribute names, original cartoon looks, Seb asked for the names): GZA (katana, arc slash 2.5 m), METHOD MAN (x1.32,
 bare fists with knock-back, every 4th blow a ground pound r 6.5 m), ODB (wild hair, steel teeth, bites; jaw is its own pivot),
-GHOSTFACE (ninja, dashes instead of leaps, a blow every 0.16 s). They leap over roofs in arcs (no path finding), target the
+GHOSTFACE (ninja, dashes instead of leaps, a blow every 0.16 s). Run 17 / 15 / 17 / 22 m/s (Seb: skins were too fast), leaps
+within 5 m and aim where the villain will be (`e.walk` x leap time towards you). They leap over roofs in arcs (no path finding), target the
 nearest villain within 160 m of you, follow you when there's none, can't be hurt; kills score as yours via `damage()`.
 Hidden in 1840 (the ally leaves at once). Debug `?mode=shoot&debug` -> `__shoot.al`: call(i, key), at(t), skip(), time(s),
 teleport(i), A, lights. Black-on-yellow logo plates on the lights; the logo as an icon on the minimap and the M map (`AL.dots(dot, icon)`, `AL.big`).

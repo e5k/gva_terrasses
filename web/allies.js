@@ -38,7 +38,7 @@ const arm = (sleeve, skin, hand = skin, k = 1) => [[-0.07 * k, -0.3, -0.07 * k, 
 const eyes = (y = 0.18, z = 0.15) => [[-0.095, y, z, -0.04, y + 0.04, z + 0.012, C.eye], [0.04, y, z, 0.095, y + 0.04, z + 0.012, C.eye]];
 const DEFS = {
   gza: {
-    name: "GZA", title: "LE GENIE DU SABRE", col: "#e4eaf0", scale: 1, hip: 0.12, sh: 0.32, speed: 12,
+    name: "GZA", title: "LE GENIE DU SABRE", col: "#e4eaf0", scale: 1, hip: 0.12, sh: 0.32, speed: 17,
     cool: 0.42, reach: 2.5, dmg: 3, arc: 0.2, hitAt: 0.55, atkT: 0.4,
     lines: ["LA LAME EST AFFUTEE", "UN SEUL TRAIT", "LE SABRE NE MENT PAS", "TRANCHE!", "L'ACIER PENSE VITE"],
     torso: [[-0.25, 0, -0.14, 0.25, 0.58, 0.14, C.gi], [-0.12, 0.24, 0.14, -0.02, 0.56, 0.152, C.giT], [0.02, 0.24, 0.14, 0.12, 0.56, 0.152, C.giT],
@@ -55,7 +55,7 @@ const DEFS = {
       [-0.012, -0.036, 0.065, 0.012, 0.036, 1.02, C.blade], [-0.012, -0.02, 1.02, 0.012, 0.03, 1.1, C.blade]],
   },
   meth: {
-    name: "METHOD MAN", title: "LE POING DE FER", col: "#ff6a3a", scale: 1.32, hip: 0.14, sh: 0.41, speed: 10,
+    name: "METHOD MAN", title: "LE POING DE FER", col: "#ff6a3a", scale: 1.32, hip: 0.14, sh: 0.41, speed: 15,
     cool: 0.5, reach: 2.2, dmg: 3, hitAt: 0.5, atkT: 0.36,
     lines: ["LES POINGS PARLENT", "BOUM, C'EST MOI", "QUI EST LE SUIVANT?", "UN POUR TOUS", "TROP FACILE"],
     torso: [[-0.32, 0, -0.17, 0.32, 0.6, 0.17, C.tank], [-0.33, 0, -0.18, 0.33, 0.07, 0.18, C.boot], [-0.05, 0.005, 0.18, 0.05, 0.065, 0.19, C.gold],
@@ -69,7 +69,7 @@ const DEFS = {
     leg: s => leg(C.cargo, C.boot, 0.11, [[s * 0.11, -0.5, -0.06, s * 0.13, -0.3, 0.06, C.cargo]]),
   },
   odb: {
-    name: "ODB", title: "LA MORSURE D'ACIER", col: "#c27aff", scale: 1, hip: 0.12, sh: 0.32, speed: 12,
+    name: "ODB", title: "LA MORSURE D'ACIER", col: "#c27aff", scale: 1, hip: 0.12, sh: 0.32, speed: 17,
     cool: 0.55, reach: 1.6, dmg: 3, hitAt: 0.6, atkT: 0.42,
     lines: ["CROC CROC!", "J'AI FAIM!", "DENTS EN ACIER!", "MIAM, DU FACHO", "GRRR!", "ENCORE UN!"],
     torso: [[-0.25, 0, -0.14, 0.25, 0.58, 0.14, C.purple], [-0.1, 0.04, 0.14, 0.1, 0.54, 0.152, C.white],
@@ -435,9 +435,10 @@ export function makeAllies(G) {
     }
     return best;
   }
+  const leapT = d => 0.35 + d / 40;    // s for a leap of d m
   function startLeap(a, x, z, dash) {
     const y1 = G.surfaceAt(x, z), d = Math.hypot(x - a.x, z - a.z);
-    const T = dash ? 0.08 + d / 55 : 0.45 + d / 32, h = dash ? Math.min(2, 0.4 + d * 0.04) : clamp(3 + d * 0.38, 3, 36);
+    const T = dash ? 0.08 + d / 55 : leapT(d), h = dash ? Math.min(2, 0.4 + d * 0.04) : clamp(3 + d * 0.38, 3, 36);
     a.leap = { x0: a.x, y0: a.y, z0: a.z, x1: x, y1, z1: z, T, t: 0, h };
     a.st = "leap"; a.yaw = Math.atan2(x - a.x, z - a.z);
     if (dash) S.dash(a.x, a.z); else S.hop(a.x, a.z);
@@ -493,7 +494,7 @@ export function makeAllies(G) {
       } else {
         S.punch(a.x, a.z, false);
         const e = t.e;
-        if (eHas(e) && Math.hypot(e.x - a.x, e.z - a.z) < D.reach + 0.4) {
+        if (eHas(e) && Math.hypot(e.x - a.x, e.z - a.z) < D.reach + 0.9) {
           hit(e, D.dmg, 16, 1);
           for (let k = 0; k < 6; k++) G.emit(e.x, e.y + 1.3, e.z, fx_ * rnd(1, 4) + rnd(-1, 1), rnd(1, 3), fz_ * rnd(1, 4) + rnd(-1, 1), 0xfff0c0, 0.25, 0, false);
         }
@@ -501,7 +502,7 @@ export function makeAllies(G) {
     } else if (a.key === "odb") {
       const e = t.e;
       S.chomp(a.x, a.z);
-      if (eHas(e) && Math.hypot(e.x - a.x, e.z - a.z) < D.reach + 0.5) {
+      if (eHas(e) && Math.hypot(e.x - a.x, e.z - a.z) < D.reach + 0.9) {
         hit(e, D.dmg, 1.5, 0.9);
         for (let k = 0; k < 6; k++) G.emit(e.x, e.y + 1.4, e.z, rnd(-2, 2), rnd(1, 3), rnd(-2, 2), Math.random() < 0.5 ? C.silver : 0xffffff, 0.3, 4, false);
         if (Math.random() < 0.4) G.pop("CHOMP!", "small");
@@ -530,16 +531,23 @@ export function makeAllies(G) {
     let gx, gz, close = false;
     if (e) {
       const d = Math.hypot(e.x - a.x, e.z - a.z);
-      if (d < a.D.reach * 0.85) {
+      if (d < a.D.reach) {
         a.yaw = Math.atan2(e.x - a.x, e.z - a.z); a.runV = 0;
         if (a.cool <= 0) startAttack(a, e);
         return;
       }
       // the spot next to it, on our side
       const ux = (a.x - e.x) / (d || 1), uz = (a.z - e.z) / (d || 1);
-      gx = e.x + ux * a.D.reach * 0.55; gz = e.z + uz * a.D.reach * 0.55;
+      // where it will be when we land: villains run at you (skins at up to ~10 m/s), so lead them
+      let ex = e.x, ez = e.z;
+      if (!e.patrol && (e.walk || 0) > 0.5) {
+        const T = a.D.dash ? 0.08 + d / 55 : leapT(d), px = pl.x - e.x, pz = pl.z - e.z, pd = Math.hypot(px, pz) || 1;
+        const lead = Math.min(e.walk * T, Math.max(0, pd - 1.5));
+        if (G.free(e.x + px / pd * lead, e.z + pz / pd * lead)) { ex = e.x + px / pd * lead; ez = e.z + pz / pd * lead; }
+      }
+      gx = ex + ux * a.D.reach * 0.55; gz = ez + uz * a.D.reach * 0.55;
       if (!G.free(gx, gz)) [gx, gz] = G.standSpot(gx, gz);
-      if (d > (a.D.dash ? 3 : 8) || a.blocked > 0.35) { a.blocked = 0; startLeap(a, gx, gz, a.D.dash); return; }
+      if (d > (a.D.dash ? 3 : 5) || a.blocked > 0.35) { a.blocked = 0; startLeap(a, gx, gz, a.D.dash); return; }
     } else {
       // nobody round: stay by you, a little ahead on the right, looking where you look
       const hx = Math.sin(G.yaw()), hz = -Math.cos(G.yaw());
