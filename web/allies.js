@@ -101,7 +101,8 @@ const DEFS = {
 const ORDER = ["gza", "meth", "odb", "ghost"];
 
 // ---------------------------------------------------------------- the emblem: honeycomb, bee, two crossed sabres
-function drawEmblem(g, S, light = true) {
+// `img`: an emblem image of your own (web/data/emblem.png, if it is there), drawn as a shadow in the light like the bee
+function drawEmblem(g, S, light = true, img = null) {
   const c = S / 2;
   if (light) {
     const rg = g.createRadialGradient(c, c, S * 0.05, c, c, S * 0.5);
@@ -110,6 +111,13 @@ function drawEmblem(g, S, light = true) {
     g.fillStyle = rg; g.beginPath(); g.ellipse(c, c, S * 0.5, S * 0.42, 0, 0, 2 * Math.PI); g.fill();
   }
   const ink = "rgba(14,10,6,0.93)", gap = light ? "rgba(255,232,140,0.95)" : "#f2c418";
+  if (img) {
+    const k = (light ? 0.66 : 0.8) * S / Math.max(img.width, img.height), w = img.width * k, h = img.height * k;
+    const t = document.createElement("canvas"); t.width = Math.ceil(w); t.height = Math.ceil(h); const tg = t.getContext("2d");
+    tg.drawImage(img, 0, 0, w, h); tg.globalCompositeOperation = "source-in"; tg.fillStyle = light ? ink : "#f2c418"; tg.fillRect(0, 0, w, h);
+    g.drawImage(t, c - w / 2, c - h / 2);
+    return;
+  }
   g.fillStyle = ink; g.strokeStyle = ink; g.lineCap = "round";
   // two crossed sabres behind the comb
   for (const s of [-1, 1]) {
@@ -173,18 +181,24 @@ export function makeAllies(G) {
   const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
 
   // emblem texture (one, shared by every sky sign) and a small one for the plates on the lights
-  const embTex = (() => {
-    const cv = document.createElement("canvas"); cv.width = cv.height = 512; drawEmblem(cv.getContext("2d"), 512, true);
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; texs.push(t); return t;
-  })();
-  const plateTex = (() => {
-    const cv = document.createElement("canvas"); cv.width = 128; cv.height = 160; const g = cv.getContext("2d");
+  const embCv = document.createElement("canvas"); embCv.width = embCv.height = 512;
+  const plateCv = document.createElement("canvas"); plateCv.width = 128; plateCv.height = 160;
+  function paintEmblems(img) {
+    const e = embCv.getContext("2d"); e.clearRect(0, 0, 512, 512); drawEmblem(e, 512, true, img);
+    const g = plateCv.getContext("2d");
     g.fillStyle = "#15181a"; g.fillRect(0, 0, 128, 160); g.fillStyle = "#f2c418"; g.fillRect(6, 6, 116, 148); g.fillStyle = "#15181a"; g.fillRect(10, 10, 108, 140);
-    g.save(); g.translate(14, 8); drawEmblem(g, 100, false); g.restore();
+    g.save(); g.translate(14, 8); drawEmblem(g, 100, false, img); g.restore();
     g.fillStyle = "#f2c418"; g.font = "bold 20px monospace"; g.textAlign = "center"; g.fillText("SIGNAL", 64, 128);
     g.font = "bold 11px monospace"; g.fillText("APPEL AUX MAITRES", 64, 145);
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; texs.push(t); return t;
-  })();
+  }
+  paintEmblems(null);
+  const embTex = new THREE.CanvasTexture(embCv), plateTex = new THREE.CanvasTexture(plateCv);
+  for (const t of [embTex, plateTex]) { t.colorSpace = THREE.SRGBColorSpace; texs.push(t); }
+  {                                      // your own emblem, if web/data/emblem.png exists
+    const img = new Image();
+    img.onload = () => { paintEmblems(img); embTex.needsUpdate = plateTex.needsUpdate = true; };
+    img.src = "data/emblem.png";
+  }
 
   // ------------------------------------------------------------ the searchlights
   function wallSpot(ax, az) {            // nearest walkable spot against a wall, and the wall's outward normal
