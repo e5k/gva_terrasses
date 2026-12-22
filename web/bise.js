@@ -92,6 +92,7 @@ export function hourly(js) {
   return h.time.map((_, k) => ({
     ta: h.temperature_2m[k], rh: h.relative_humidity_2m[k], ws: h.wind_speed_10m[k], wd: h.wind_direction_10m[k],
     gust: h.wind_gusts_10m?.[k] ?? h.wind_speed_10m[k], cloud: h.cloud_cover[k],
+    low: h.cloud_cover_low?.[k], mid: h.cloud_cover_mid?.[k], high: h.cloud_cover_high?.[k],
     dni: h.direct_normal_irradiance?.[k], dif: h.diffuse_radiation?.[k],
   }));
 }
@@ -105,6 +106,6 @@ export function parseSMN(csv, station = "GVE") {
   return {
     time: Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8), +t.slice(8, 10), +t.slice(10, 12)),
     ta: get("tre200s0"), rh: get("ure200s0"), ws: get("fu3010z0"), gust: get("fu3010z1"), wd: get("dkl010z0"),
-    ghi: get("gre000z0"),
+    ghi: get("gre000z0"), sun: get("sre000z0"),   // sunshine: minutes in the last 10
   };
 }

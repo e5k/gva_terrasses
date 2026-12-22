@@ -524,3 +524,14 @@ sta-prest + loafers; feathercut + navy gold-tipped polo + braces + cherry boots;
   score as yours), knock-back, birdie sound. `__shoot.ss.bonk(a, b)`.
 - Dancers' torso (`up`) pivots at the hips and carries head and arms (they used to lean away from them). Stacks / tower / rack are stamped into the walk grid.
   Hidden in 1840. Big map label SOUND SYSTEM. Debug `?mode=shoot&debug` -> `__shoot.ss` (people, stacks, W2, UV, pull(), beat(), smoke()).
+
+## Clouds: chance of sun (2026-12-22, branch cloud-chance)
+`web/clouds.js` (no DOM, `node tests/test_clouds.mjs`): chance that clouds let the sun through, per minute, from Open-Meteo's
+hourly low / mid / high cloud: (1-low)(1-mid)(1-0.4 high), so stratus = 0 and cirrus alone = 60 %. An estimate from one
+forecast, not a calibrated probability, and one value for the whole city. Around now it is blended with the sunshine measured at
+Cointrin (SMN `sre000z0`, minutes in the last 10; fades out over 1 h, ignored with the sun below 8 degrees).
+- app.js: `chance()` fills CH / CHSUM; each mode gets `chance` (at arrival, or when the sun comes back) and `exp` (expected
+  minutes = sum of the chance over the unbroken sun after arrival). "Plus de soleil" and the best mode rank on `exp`, then on
+  shadow-only `cont`. The "Soleil restant" filter stays shadow-only (else an overcast day empties the list); a separate slider
+  "Chance de soleil a l'arrivee" filters on clouds. Map / 3D colours stay sun / shade.
+- No forecast for the date (> ~16 days ahead, offline): shadows only, the header says so, the slider has no effect.

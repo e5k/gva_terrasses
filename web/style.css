@@ -101,6 +101,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .meta b{color:var(--ink)}
 .sunline{font-size:14px}
 .sunline.yes b{color:var(--accent)}
+.chance{font-size:13px;color:var(--muted)}.chance b{color:var(--ink)}
+.chance i{display:inline-block;width:10px;height:10px;margin-right:.4em;background:color-mix(in srgb,#edb957 calc(var(--p)*100%),#9aa7ab)}
+.clouds{height:4px;margin-top:4px}
 .bar{height:8px;border-radius:4px;position:relative}
 .bar i{position:absolute;top:-3px;width:2px;height:14px;background:var(--ink)}
 .bar i.arr{background:var(--accent)}

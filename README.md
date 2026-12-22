@@ -92,4 +92,4 @@ The built data in `web/data` is derived from these sources, which keep their own
 | opentransportdata.swiss (GTFS) | public transport timetable | opentransportdata.swiss terms of use, attribution |
 | Copernicus DEM GLO-30 | mountain horizon | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA |
 | Yale Bright Star Catalogue via [d3-celestial](https://github.com/ofrohn/d3-celestial) | night-sky stars in the 3D view (`web/data/sky/stars.bin`) | BSD-3-Clause, © 2015 Olaf Frohn (see `web/data/sky/LICENSE`) |
-| Open-Meteo | cloud cover shown in the header | [CC BY 4.0](https://open-meteo.com/en/license), free tier for non-commercial use |
+| Open-Meteo | cloud cover (chance of sun), wind, temperature and radiation (felt temperature) | [CC BY 4.0](https://open-meteo.com/en/license), free tier for non-commercial use |

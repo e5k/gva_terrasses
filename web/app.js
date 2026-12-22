@@ -1,5 +1,6 @@
 import * as E from "./engine.js";
 import * as BZ from "./bise.js";
+import * as CL from "./clouds.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -11,6 +12,7 @@ const S = {             // app state
   mode: "best", maxT: 20, minS: 30, thr: 50, kinds: new Set(["bar", "cafe", "restaurant", "other"]),
   openOnly: true, sort: "sun", date: null, dep: 0, origin: null, sel: -1,
   minF: -15,              // minimum felt temperature (UTCI, °C) at arrival; -15 = any
+  minC: 0,                // minimum chance of sun (%) at arrival, clouds included; 0 = any
 };
 let D = {};             // loaded data
 let SUN = null;         // sun table for S.date
@@ -20,6 +22,9 @@ let HOURS = [];         // per terrace: null (unknown) or [[openMin, closeMin], 
 let CLOUD = null;       // hourly cloud cover % for S.date
 let WX = null;          // hourly weather for S.date (bise.js hourly()), Open-Meteo
 let SMN = null;         // latest Genève-Cointrin 10-min measurement (MeteoSwiss), for "now"
+let CH = null;          // chance that clouds let the sun through, per minute of S.date (clouds.js); null = no forecast
+let CHSUM = null;       // its running sum: expected minutes of sun
+let WXSTATE = "";       // "wait" | "ok" | "none": forecast for S.date
 let V3 = null;          // 3D view (lazy), see view3d.js
 let VIEW = "2d";
 let ME = null;          // user's GPS position {lat, lon}
@@ -127,7 +132,7 @@ async function onDate() {
   if (V3) V3.setDay(S.date, SUN.pct, SUN.closed);
   D.day = await dayFor(S.date);
   HOURS = D.terr.map(t => openIntervals(t.hours, S.date));
-  CLOUD = null; WX = null;
+  CLOUD = null; WX = null; WXSTATE = "wait";
   fetchCloud(S.date);
   routeTimes();
 }
@@ -156,6 +161,7 @@ function routeTimes() {
 }
 
 function evaluate() {
+  chance();
   const modes = S.mode === "best" ? ["walk", "bike", "pt"] : [S.mode];
   RES = D.terr.map((t, i) => {
     const r = { i, by: {} };
@@ -166,24 +172,44 @@ function evaluate() {
       // summer-only terraces out of season stay listed (a few chairs are often still out), with a note
       const h = { ...closeAt(i, Math.ceil(arr)), season: SUN.closed[i] };
       const sun = E.sunAfter(SUN.pct, i, arr, S.thr, h.open === false ? Math.ceil(arr) : h.close);
-      r.by[m] = { sec, arr, open: h.open, close: h.close, season: !!h.season, ...sun };
+      const x = r.by[m] = { sec, arr, open: h.open, close: h.close, season: !!h.season, ...sun };
+      // clouds: chance when the sun reaches the terrace (arrival, or when it comes back), expected minutes after arrival
+      const a = Math.min(1439, Math.max(0, Math.ceil(arr))), at = sun.sunnyNow ? a : sun.returns;
+      x.chance = CH && at !== null ? CH[at] : null;
+      x.exp = CH ? CHSUM[Math.min(1440, a + sun.cont)] - CHSUM[a] : sun.cont;
     }
     let best = null;
     for (const m of modes) {
       const x = r.by[m];
       if (!x || x.sec / 60 > S.maxT) continue;
-      if (!best || x.cont > best.cont || (x.cont === best.cont && x.sec < best.sec)) best = { ...x, m };
+      if (!best || moreSun(x, best) < 0) best = { ...x, m };
     }
     r.best = best;
     r.felt = D.bise ? feltAt(i, best ? best.arr : S.dep) : null;
     const t0 = D.terr[i];
-    r.ok = !!best && best.cont >= S.minS && (S.minF <= -15 || !r.felt || r.felt.utci >= S.minF) && S.kinds.has(t0.kind) &&
+    r.ok = !!best && best.cont >= S.minS && (S.minF <= -15 || !r.felt || r.felt.utci >= S.minF) &&
+      (!S.minC || !CH || (best.sunnyNow && best.chance * 100 >= S.minC)) && S.kinds.has(t0.kind) &&
       !(S.openOnly && best.open === false);
     return r;
   });
   if (V3) { V3.setFilter(RES.map(r => r.ok), S.thr); feed3d(); }
   render();
   if (VIEW === "3d") syncHud();
+}
+
+// most expected sun first (shadows and clouds), then most sun by shadows alone, then nearest
+const moreSun = (a, b) => Math.round(b.exp) - Math.round(a.exp) || b.cont - a.cont || a.sec - b.sec;
+
+// chance table for S.date: hourly cloud forecast, corrected around now by the sunshine measured at Cointrin
+function chance() {
+  let now = null;
+  if (SMN && SMN.sun != null) {
+    const n = E.nowLocal(), age = Math.round((Date.now() - SMN.time) / 6e4), minute = n.minute - age;
+    // with the sun low, the station can be in the shade of the mountains: that says nothing about clouds
+    if (n.date === S.date && age >= 0 && age <= 40 && minute >= 0 && SUN.el[minute] > 8) now = { minute, sun: Math.min(1, SMN.sun / 10) };
+  }
+  CH = CL.chanceTable(WX, now);
+  CHSUM = CH && CL.cumulate(CH);
 }
 
 // ------------------------------------------------------------------ rendering
@@ -220,11 +246,31 @@ function sunText(x, i = -1) {
   return "À l'ombre jusqu'à la fermeture / au coucher";
 }
 
+const pc = p => `${Math.round(p * 20) * 5} %`;   // steps of 5: the forecast is no finer than that
+function chanceLine(x) {
+  if (!x || x.chance === null || x.open === false) return "";
+  const when = x.sunnyNow ? "" : ` à ${E.fmtMin(x.returns)}`;
+  return `<div class="chance"><i style="--p:${x.chance.toFixed(2)}"></i>Chance de soleil${when} <b>${pc(x.chance)}</b>${x.sunnyNow ? ` · env. ${E.fmtDur(x.exp)} avec les nuages` : ""}</div>`;
+}
+// thin strip under the sun bar: the greyer, the more likely the clouds
+function cloudStrip(from = 360, to = 1320) {
+  if (!CH) return "";
+  const stops = [];
+  for (let m = from; m <= to; m += 30) stops.push(`rgba(154,167,171,${(1 - CH[m]).toFixed(2)}) ${pos(m, from, to)}%`);
+  return `<div class="clouds" title="Nuages prévus : plus c'est gris, moins le soleil a de chances de passer" style="background:linear-gradient(to right,${stops.join(",")})"></div>`;
+}
+const daysAhead = () => Math.round((Date.parse(S.date) - Date.parse(E.nowLocal().date)) / 864e5);
+function cloudText(m, el) {
+  if (!CH) return WXSTATE === "none" ? " · pas de prévision de nuages pour cette date (ombres seules)" : "";
+  return ` · nébulosité ${Math.round(CLOUD[Math.floor(m / 60)])} %` + (el > 0 ? ` · chance de soleil <b>${pc(CH[m])}</b>` : "") +
+    (daysAhead() > 5 ? " (à plus de 5 jours, simple tendance)" : "");
+}
+
 function render() {
   const shown = RES.filter(r => r.ok);
   const key = S.sort === "time" ? (a, b) => a.best.sec - b.best.sec
     : S.sort === "felt" ? (a, b) => (b.felt?.utci ?? -99) - (a.felt?.utci ?? -99) || a.best.sec - b.best.sec
-      : (a, b) => b.best.cont - a.best.cont || a.best.sec - b.best.sec;
+      : (a, b) => moreSun(a.best, b.best);
   shown.sort(key);
   const pinned = S.sel >= 0 && !RES[S.sel].ok && RES[S.sel].best ? [RES[S.sel]] : [];
   $("count").textContent = `${shown.length} terrasse${shown.length === 1 ? "" : "s"} sur ${D.terr.length}`;
@@ -232,11 +278,11 @@ function render() {
     const t = D.terr[r.i], b = r.best;
     return `<li data-i="${r.i}" tabindex="0" class="${r.i === S.sel ? "sel" : ""}">${r.ok ? "" : `<span class="pinned">Sélection, hors de vos filtres</span>`}
       <div class="name"><span>${esc(t.name)}</span><span class="k">${KIND[t.kind] || ""}</span></div>
-      <div class="sunline ${b.sunnyNow ? "yes" : ""}">${sunText(b, r.i)}</div>${r.felt ? feltLine(r.felt) : ""}${SUN.closed[r.i] ? `<div class="winter">${WINTER}</div>` : ""}
+      <div class="sunline ${b.sunnyNow ? "yes" : ""}">${sunText(b, r.i)}</div>${chanceLine(b)}${r.felt ? feltLine(r.felt) : ""}${SUN.closed[r.i] ? `<div class="winter">${WINTER}</div>` : ""}
       <div class="bar" style="background:${sunGradient(r.i)}"><i style="left:${pos(S.dep)}%"></i><i class="arr" style="left:${pos(b.arr)}%"></i></div>
       <div class="meta"><span>${MODE[b.m]} <b>${Math.round(b.sec / 60)} min</b></span><span>arrivée ${E.fmtMin(b.arr)}</span>${t.footprint === "approx" ? "<span>emprise estimée</span>" : ""}</div>
     </li>`;
-  }).join("") || `<li class="muted">Aucune terrasse ne correspond. Augmentez le temps de trajet ou réduisez le soleil minimum.</li>`;
+  }).join("") || `<li class="muted">Aucune terrasse ne correspond. Augmentez le temps de trajet ou réduisez le soleil ou la chance de soleil minimum.</li>`;
   // map colours
   for (const r of RES) {
     const t = D.terr[r.i];
@@ -255,9 +301,8 @@ function status() {
   const el = SUN.el[m];
   let set = null;
   for (let k = 1439; k > 0; k--) if (SUN.el[k] > 0) { set = k; break; }
-  const cc = CLOUD ? CLOUD[Math.floor(m / 60)] : null;
   $("status").innerHTML = (D.meta.synthetic ? "<b>Données de test synthétiques</b> · " : "") + `${el > 0 ? `Soleil à ${el.toFixed(0)}° d'élévation` : "Soleil couché"} · coucher ${set ? E.fmtMin(set) : "–"}` +
-    (cc != null ? ` · nébulosité ${cc} %${cc > 70 ? " (couvert)" : ""}` : "") + wxText(m) +
+    cloudText(m, el) + wxText(m) +
     (D.day ? `<br><span class="small">Horaire TP : ${{ wd: "jour de semaine", sat: "samedi", sun: "dimanche" }[D.dayKey]} type (${esc(D.transit.days[D.dayKey].date)})</span>` : "");
 }
 
@@ -267,8 +312,8 @@ function popupHTML(i) {
   return `<button class="x" data-act="close" aria-label="Fermer">×</button>
     <h3>${esc(t.name)}</h3>
     <div class="meta"><span>${KIND[t.kind] || ""}</span><span>${t.area} m²</span>${SUN.closed[i] ? "<span>hors saison</span>" : ""}</div>
-    <div class="popsun">${b ? sunText(b, i) : "Hors de portée"}</div>${feltPop(i, b ? b.arr : S.dep)}${SUN.closed[i] ? `<div class="winter">${WINTER}${t.season ? ` <span>(terrasse d'été du ${fmtMD(t.season[0])} au ${fmtMD(t.season[1])})</span>` : ""}</div>` : ""}
-    <div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${b ? `<i class="arr" style="left:${pos(b.arr)}%"></i>` : ""}</div>
+    <div class="popsun">${b ? sunText(b, i) : "Hors de portée"}</div>${chanceLine(b)}${feltPop(i, b ? b.arr : S.dep)}${SUN.closed[i] ? `<div class="winter">${WINTER}${t.season ? ` <span>(terrasse d'été du ${fmtMD(t.season[0])} au ${fmtMD(t.season[1])})</span>` : ""}</div>` : ""}
+    <div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${b ? `<i class="arr" style="left:${pos(b.arr)}%"></i>` : ""}</div>${cloudStrip()}
     <div class="meta small"><span>Maintenant ${pctNow} % au soleil${filtered(i, S.dep) ? ` (${BRANCHES})` : ""}</span>${b ? `<span>${MODE[b.m || "walk"]} <b>${Math.round(b.sec / 60)} min</b></span>` : ""}${t.hours ? `<span>${esc(t.hours)}</span>` : ""}</div>
     <div class="popbtns"><button class="btn" data-act="more">Détails</button><button class="btn ghost" data-act="${VIEW === "3d" ? "2d" : "3d"}">${VIEW === "3d" ? "Voir sur la carte" : "Voir en 3D"}</button></div>`;
 }
@@ -285,7 +330,7 @@ function detail(i) {
     const x = r.by[m];
     if (!x) return `<tr><td>${MODE[m]}</td><td>–</td></tr>`;
     const walkOnly = m === "pt" && TT.ptStop[i] < 0;
-    return `<tr><td>${MODE[m]}</td><td><b>${Math.round(x.sec / 60)} min</b> → ${E.fmtMin(x.arr)}${walkOnly ? " (à pied, plus rapide)" : ""}<br>${sunText(x, i)}</td></tr>`;
+    return `<tr><td>${MODE[m]}</td><td><b>${Math.round(x.sec / 60)} min</b> → ${E.fmtMin(x.arr)}${walkOnly ? " (à pied, plus rapide)" : ""}<br>${sunText(x, i)}${chanceLine(x)}</td></tr>`;
   }).join("");
   let legs = "";
   if (TT.R && TT.ptStop[i] >= 0) {
@@ -302,7 +347,7 @@ function detail(i) {
   $("detail").innerHTML = `
     <h2>${esc(t.name)}</h2>
     <div class="meta"><span>${KIND[t.kind]}</span><span>${t.area} m²</span><span>${t.footprint === "sitg" ? "emprise SITG" : "emprise estimée (OSM)"}</span>${t.layers.map(l => `<span>${esc(l)}</span>`).join("")}${t.season ? `<span>${SUN.closed[i] ? "hors saison" : "partie d'été"} ${fmtMD(t.season[0])}–${fmtMD(t.season[1])}</span>` : ""}</div>
-    <div><div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${r.best ? `<i class="arr" style="left:${pos(r.best.arr)}%"></i>` : ""}</div>
+    <div><div class="bar" style="background:${sunGradient(i)}"><i style="left:${pos(S.dep)}%"></i>${r.best ? `<i class="arr" style="left:${pos(r.best.arr)}%"></i>` : ""}</div>${cloudStrip()}
       <div class="axis"><span>06:00</span><span>10:00</span><span>14:00</span><span>18:00</span><span>22:00</span></div>
       <div class="small muted">${pct} % de la terrasse au soleil à l'arrivée${filtered(i, r.best?.arr ?? S.dep) ? `, ${BRANCHES} (arbres sans feuilles)` : ""}</div></div>
     <table>${rows}</table>${legs}
@@ -367,16 +412,18 @@ function select(i, fromMap) {
 // ------------------------------------------------------------------ weather (optional, Open-Meteo)
 async function fetchCloud(dateStr) {
   try {
-    const vars = "cloud_cover,temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,direct_normal_irradiance_instant,diffuse_radiation_instant";
+    const vars = "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,direct_normal_irradiance_instant,diffuse_radiation_instant";
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${E.LAT}&longitude=${E.LON}&hourly=${vars}&timezone=Europe%2FZurich&start_date=${dateStr}&end_date=${dateStr}`;
     const js = await (await fetch(u)).json();
     if (js.hourly && dateStr === S.date) {
       const h = js.hourly;
       h.direct_normal_irradiance = h.direct_normal_irradiance_instant; h.diffuse_radiation = h.diffuse_radiation_instant;
       CLOUD = h.cloud_cover; WX = BZ.hourly(js);
-      if (TT) evaluate(); else status();
     }
-  } catch { /* offline or out of forecast range */ }
+  } catch { /* offline */ }
+  if (dateStr !== S.date) return;
+  WXSTATE = WX ? "ok" : "none";   // none: offline or out of forecast range (about 16 days)
+  if (TT) evaluate();
 }
 
 // ------------------------------------------------------------------ felt temperature (UTCI, bise.js), every terrace
@@ -480,6 +527,7 @@ function bind() {
   slider("maxT", "maxT", v => `${v} min`);
   slider("minS", "minS", v => v === 0 ? "peu importe" : E.fmtDur(v));
   slider("minF", "minF", v => v <= -15 ? "peu importe" : fmtT(v));
+  slider("minC", "minC", v => v === 0 ? "peu importe" : `${v} %`);
   slider("thr", "thr", v => `${v} %`);
   $("kinds").addEventListener("change", () => {
     S.kinds = new Set([...$("kinds").querySelectorAll("input:checked")].map(x => x.value)); evaluate();
@@ -534,7 +582,7 @@ function bind() {
     "étoiles " + L("https://github.com/ofrohn/d3-celestial", "Yale BSC via d3-celestial"),
     "lune et planètes " + L("https://github.com/cosinekitty/astronomy", "Astronomy Engine"),
   ].filter(Boolean);
-  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : en hiver (20 nov.–9 avril), le soleil qui ne passe qu'entre les branches des feuillus est indiqué « ${BRANCHES} » (barre plus pâle) ; parasols et stores non pris en compte.`;
+  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : en hiver (20 nov.–9 avril), le soleil qui ne passe qu'entre les branches des feuillus est indiqué « ${BRANCHES} » (barre plus pâle) ; parasols et stores non pris en compte. La chance de soleil est une estimation tirée de la nébulosité prévue, la même pour toute la ville.`;
   await onDate();
   bind3d();
   setInterval(fetchSMN, 10 * 60e3);   // MeteoSwiss updates every 10 minutes
