@@ -1082,7 +1082,7 @@ export async function create(container, opts) {
       },
       lite: LITE,
       prisms: (list, color, roof) => lite.prisms(list, color, false, roof),
-      ramp, CLS,
+      ramp, CLS, isCity: m => [...(lite.full || []), ...(lite.cut || [])].some(p => p.m === m),   // the merged whole-city meshes (granny.js)
       shadowSize(n) { if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
       // low-poly tree crowns (street level: trees were 60 % of the triangles)
       lowTrees(on) { lite.forest?.setLow(on); },

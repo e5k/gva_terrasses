@@ -1,5 +1,5 @@
-// The granny mirror, in the street shooter (shooter.js): a big gilt mirror on a façade of the Place de Bel-Air. It is a
-// real mirror (the square, the villains and the bankers show in it), except that you see yourself as an old granny:
+// The granny mirror, in the street shooter (shooter.js): a big gilt mirror on a façade of the rue de Saint-Jean. It is a
+// real mirror (the street and the villains show in it), except that you see yourself as an old granny:
 // hunched, bun, thick glasses, crocheted shawl, slippers and a cane. She does what you do: walks when you walk, turns
 // and looks up or down with you, holds your weapon and fires it.
 //
@@ -7,12 +7,17 @@
 // to the glass itself (off-axis, near plane = the glass), so the whole texture lands on the glass and nothing behind
 // the wall can show. The granny is only visible during that pass. The city's ink outline is redone in the glass shader.
 //
+// The first version drew the whole city again for every reflection (2.6 M triangles, half of them outlines) and brought
+// Seb's Mac down. Now it draws the street only: its own copy of the buildings within NEAR, no outline meshes (the glass
+// shader inks the picture), nothing further than REACH, at most 30 times a second, less often if frames get slow.
+//
 // shooter.js passes its helpers in G and calls update() every frame.
 
-const SPOT = [1764.8, 1957.8];            // scene x/z: middle of the façade on the south side of the Place de Bel-Air
+const SPOT = [864.2, 1821.9];             // scene x/z: a south-facing façade on the rue de Saint-Jean
 const W = 1.7, H = 2.3, Y0 = 0.28;        // the glass (m) and its height above the pavement
-const SEE = 28, CLOSE = 9;                // m: reflection drawn within SEE, every frame within CLOSE
-const LINES = ["J'AI PAS CHANGE D'UN POIL!", "SACRE COUP DE BISE!", "ET MES LUNETTES? AH, SUR MON NEZ.", "DE MON TEMPS, LE 12 ALLAIT PLUS VITE!",
+const SEE = 24, CLOSE = 9;                // m: reflection drawn within SEE, at the full rate within CLOSE
+const NEAR = 260, REACH = 150;            // m from the mirror: buildings / everything else that can show in it
+const LINES = ["J'AI PAS CHANGE D'UN POIL!", "SACRE COUP DE BISE!", "ET MES LUNETTES? AH, SUR MON NEZ.", "DE MON TEMPS, ON ENTENDAIT PASSER LES TRAINS!",
   "ENCORE BELLE FEMME, HEIN?", "IL ME FAUT UN RENVERSE.", "ON DIRAIT MA GRAND-MERE!", "OU EST-CE QUE J'AI MIS MON SAC?"];
 
 export function makeGranny(G) {
@@ -56,8 +61,8 @@ export function makeGranny(G) {
     for (const sx of [-1, 1]) for (const y of [Y0 - F, y1 + F]) list.push([sx * (h + F / 2) - 0.12, y - 0.12, 0.05, sx * (h + F / 2) + 0.12, y + 0.12, 0.21, L]);   // corner blocks
     const m = new THREE.Mesh(mk(list), toon({ emissive: 0x606060 })); m.castShadow = true; root.add(m);
   }
-  const RW = TOUCH ? 384 : 768, RH = Math.round(RW * H / W);
-  const rt = new THREE.WebGLRenderTarget(RW, RH, { type: THREE.HalfFloatType, samples: TOUCH ? 0 : 4 });
+  const RW = TOUCH ? 384 : 720, RH = Math.round(RW * H / W);
+  const rt = new THREE.WebGLRenderTarget(RW, RH, { type: THREE.HalfFloatType, samples: 0 });
   rt.depthTexture = new THREE.DepthTexture(RW, RH);
   const glassMat = new THREE.ShaderMaterial({
     uniforms: { tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, near: { value: 1 }, far: { value: 1000 }, on: { value: 0 },
@@ -170,6 +175,30 @@ export function makeGranny(G) {
   const cam = new THREE.PerspectiveCamera(), R = new THREE.Vector3(nz * -1, 0, nx), up3 = new THREE.Vector3(0, 1, 0), back = new THREE.Vector3(-nx, 0, -nz);   // R = n x up
   cam.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(R, up3, back));
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.hypot(W, H) / 2);
+  // what the reflection leaves out: outline meshes, the whole-city meshes, and whatever is out of reach of the mirror
+  let local = null, skip = [], skipT = 0;
+  if (G.prisms) {
+    const near = ([, , rr]) => { const o = rr[0]; for (let k = 0; k < o.length; k += 2) if (Math.hypot(o[k] - wall.x, o[k + 1] - wall.z) < NEAR) return true; return false; };
+    local = G.prisms(G.blocks.filter(near), new THREE.Color(...G.wallCol));
+    local.e.removeFromParent(); local.m.visible = false; local.m.castShadow = false;
+  }
+  const box = new THREE.Box3(), sp = new THREE.Sphere(), here = new THREE.Vector3(cx, cy, cz);
+  function listSkips() {
+    skip = [];
+    scene.traverse(o => {
+      if (o === local?.m) return;
+      if (o.isLineSegments2) { skip.push(o); return; }
+      if (!o.isMesh || !o.geometry || !o.frustumCulled) return;                 // the sky and the like follow the camera
+      if (o.isInstancedMesh) {
+        if (!o.boundingSphere) o.computeBoundingSphere();
+        if (sp.copy(o.boundingSphere).applyMatrix4(o.matrixWorld).distanceToPoint(here) > REACH) skip.push(o);
+        return;
+      }
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (box.distanceToPoint(here) > REACH || (local && G.isCity(o))) skip.push(o);
+    });
+  }
   function reflect() {
     const E = camera.position, d = (E.x - cx) * nx + (E.z - cz) * nz;            // eye to glass
     cam.position.set(E.x - 2 * d * nx, E.y, E.z - 2 * d * nz);
@@ -178,15 +207,20 @@ export function makeGranny(G) {
     cam.projectionMatrix.makePerspective(u - W / 2, u + W / 2, v + H / 2, v - H / 2, near, far); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     cam.updateMatrixWorld();
     glassMat.uniforms.near.value = near; glassMat.uniforms.far.value = far;
-    const hid = [G.vm, G.flashMesh, root].map(o => [o, o.visible]), sh = renderer.shadowMap.autoUpdate, tgt = renderer.getRenderTarget();
+    const t = performance.now(); if (t > skipT) { listSkips(); skipT = t + 2000; }
+    const hid = [G.vm, G.flashMesh, root, ...skip].map(o => [o, o.visible]), sh = renderer.shadowMap.autoUpdate, tgt = renderer.getRenderTarget();
     for (const [o] of hid) o.visible = false;
-    granny.visible = true; renderer.shadowMap.autoUpdate = false;                // the shadows of the last frame are fine
-    renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(tgt);
-    renderer.shadowMap.autoUpdate = sh; granny.visible = false;
-    for (const [o, v0] of hid) o.visible = v0;
+    granny.visible = true; if (local) local.m.visible = true;
+    renderer.shadowMap.autoUpdate = false;                                       // the shadows of the last frame are fine
+    try { renderer.setRenderTarget(rt); renderer.render(scene, cam); }
+    finally {                                                                    // whatever happens, the game gets its scene back
+      renderer.setRenderTarget(tgt); renderer.shadowMap.autoUpdate = sh;
+      granny.visible = false; if (local) local.m.visible = false;
+      for (const [o, v0] of hid) o.visible = v0;
+    }
   }
 
-  let frame = 0, lookT = 0, said = 0, quietT = 0, shown = false;
+  let lastR = 0, lastF = 0, avg = 16, gap = 33, broken = false, lookT = 0, said = 0, quietT = 0, shown = false;
   const croak = () => { const f = rnd(300, 360); for (let k = 0; k < 4; k++) G.tone(f * [1, 1.25, 0.9, 1.1][k], 0.13, 0.05, "sawtooth", k * 0.14, 0, f * [1.15, 1.05, 1, 0.75][k]); };   // a quavering old voice
   return {
     home: { x: wall.x + nx * 2.2, z: wall.z + nz * 2.2 },
@@ -200,7 +234,14 @@ export function makeGranny(G) {
       quietT -= dt;
       if (!see) { shown = false; lookT = 0; return; }
       pose(dt, now);
-      if (!shown || frame++ % ((far < CLOSE ? 1 : 3) * (TOUCH ? 2 : 1)) === 0) { reflect(); shown = true; }
+      // the pace: 30 a second close up, 10 from afar; twice as slow each time the game runs under ~25 frames a second
+      const el = now - lastF; lastF = now;
+      if (shown && el > 0) { avg += (Math.min(el, 400) - avg) * 0.08; if (avg > 40 && gap < 500) { gap *= 2; avg = 25; } }
+      if (!broken && (!shown || now - lastR >= gap * (far < CLOSE ? 1 : 3) - 4)) {
+        lastR = now;
+        try { reflect(); shown = true; } catch (e) { broken = true; console.warn("mirror:", e); }
+      }
+      if (broken) glassMat.uniforms.on.value = 0;
       // standing in front of it and looking at yourself
       const a = G.yaw(), facing = Math.sin(a) * -nx - Math.cos(a) * -nz;
       if (G.mode() !== "play" || far > 4.5 || facing < 0.8) { lookT = 0; return; }
@@ -211,8 +252,8 @@ export function makeGranny(G) {
       }
     },
     hide() { root.visible = granny.visible = false; },
-    reset() { said = 0; lookT = 0; quietT = 0; },
-    dispose() { scene.remove(root, granny); for (const g of geos) g.dispose(); glassMat.dispose(); rt.depthTexture.dispose(); rt.dispose(); },
-    debug: { wall, granny, reflect, pose, rt, teleport(d = 2.2, side = 0) { G.place(wall.x + nx * d + R.x * side, wall.z + nz * d + R.z * side, Math.atan2(-nx - R.x * side / d, nz + R.z * side / d)); } },
+    reset() { said = 0; lookT = 0; quietT = 0; gap = 33; avg = 16; },
+    dispose() { scene.remove(root, granny); local?.dispose(); for (const g of geos) g.dispose(); glassMat.dispose(); rt.depthTexture.dispose(); rt.dispose(); },
+    debug: { renderer, skips: () => skip, pace: () => ({ gap, avg, broken }), wall, granny, reflect, pose, rt, teleport(d = 2.2, side = 0) { G.place(wall.x + nx * d + R.x * side, wall.z + nz * d + R.z * side, Math.atan2(-nx - R.x * side / d, nz + R.z * side / d)); } },
   };
 }
