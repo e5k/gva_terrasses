@@ -261,7 +261,7 @@ function cloudStrip(from = 360, to = 1320) {
 }
 const daysAhead = () => Math.round((Date.parse(S.date) - Date.parse(E.nowLocal().date)) / 864e5);
 function cloudText(m, el) {
-  if (!CH) return WXSTATE === "none" ? " · pas de prévision de nuages pour cette date (ombres seules)" : "";
+  if (!CH) return WXSTATE !== "none" ? "" : ` · ${daysAhead() > 14 ? "pas de prévision de nuages si loin" : "prévision de nuages indisponible"} (ombres seules)`;
   return ` · nébulosité ${Math.round(CLOUD[Math.floor(m / 60)])} %` + (el > 0 ? ` · chance de soleil <b>${pc(CH[m])}</b>` : "") +
     (daysAhead() > 5 ? " (à plus de 5 jours, simple tendance)" : "");
 }
@@ -422,7 +422,7 @@ async function fetchCloud(dateStr) {
     }
   } catch { /* offline */ }
   if (dateStr !== S.date) return;
-  WXSTATE = WX ? "ok" : "none";   // none: offline or out of forecast range (about 16 days)
+  WXSTATE = WX ? "ok" : "none";   // none: out of forecast range (about 16 days), offline or over Open-Meteo's daily limit
   if (TT) evaluate();
 }
 
