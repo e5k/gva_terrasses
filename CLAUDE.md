@@ -525,6 +525,22 @@ sta-prest + loafers; feathercut + navy gold-tipped polo + braces + cherry boots;
 - Dancers' torso (`up`) pivots at the hips and carries head and arms (they used to lean away from them). Stacks / tower / rack are stamped into the walk grid.
   Hidden in 1840. Big map label SOUND SYSTEM. Debug `?mode=shoot&debug` -> `__shoot.ss` (people, stacks, W2, UV, pull(), beat(), smoke()).
 
+## Inside L'Usine (2026-12-22, branch usine-interior)
+`web/usine.js` (shooter, hooks next to the sound system's as `US`): place des Volontaires 4 can be entered by two doors, the stone
+arch on the place ("place": hall, stairs, 1st floor) and a red door on the river side ("rez"). The rooms are at their real place
+in the city, in a local frame: u = metres in from the façade on the place, v = metres south of its middle, y above the ground
+floor; 1st floor `F1` = 5.3 m (`W2`/`UV` convert). While you are inside, the drawn block is taken out with `hideBlocks` (the
+wrapper in shooter.js keeps Artamis's hidden blocks too), so the Makhno's windows show the real street and daylight.
+- Rooms: `hall` (stairs, corridor), `makhno` (bar along the façade + concert room at the south end; Moloko became La Makhno in 2013,
+  closed 2023; the old MOLOKO sign is half rubbed out), `zoo` (glass roof, projections, DJ behind lit triangles), `rez` (airlock with
+  ticket hatch, bar, stage). Exact: the Rez stage (7.86 x 5.70 x 0.92 m, 3.5 m clearance) from the venue's technical rider;
+  room positions follow usine.ch/espaces and culture-accessible.ch. Room sizes, ceilings, the stairs' form and the Makhno's
+  counter / partition are estimates.
+- Walking inside is usine.js's own (`floors`, `solids`, `US.ok`, `feet`), not the shooter's grid. No villains, no weapons
+  (class `indoors`); a bar gives +30 HP every 20 s. Crowds are instanced and step aside. Own lamps per room (MeshBasicMaterial
+  patched in onBeforeCompile), WebAudio per room (Rez punk 172 BPM, Zoo techno 128, Makhno skank 92, hall = muffled Zoo).
+- Hidden in 1840. Debug `?mode=shoot&debug` -> `__shoot.us`: enter('place'|'rez'), leave(), put(u, v, h), at(), step(du, dv), DOORS.
+
 ## Granny mirror at Place de Bel-Air (2026-12-22, branch granny-mirror)
 `web/granny.js` (shooter, hooks next to the sound system's): a gilt mirror (glass 1.7 x 2.3 m) in the middle of the façade on
 the south side of the square (`SPOT`, scene 1764.8/1957.8; snapped at run time to the nearest `X.blocks` edge with open ground
