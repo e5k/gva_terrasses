@@ -541,15 +541,18 @@ wrapper in shooter.js keeps Artamis's hidden blocks too), so the Makhno's window
   patched in onBeforeCompile), WebAudio per room (Rez punk 172 BPM, Zoo techno 128, Makhno skank 92, hall = muffled Zoo).
 - Hidden in 1840. Debug `?mode=shoot&debug` -> `__shoot.us`: enter('place'|'rez'), leave(), put(u, v, h), at(), step(du, dv), DOORS.
 
-## Granny mirror at Place de Bel-Air (2026-12-22, branch granny-mirror)
-`web/granny.js` (shooter, hooks next to the sound system's): a gilt mirror (glass 1.7 x 2.3 m) in the middle of the façade on
-the south side of the square (`SPOT`, scene 1764.8/1957.8; snapped at run time to the nearest `X.blocks` edge with open ground
-in front). It is a real mirror, except that you are an old granny in it (bun, thick glasses, shawl, slippers, cane, handbag).
+## Granny mirror on the rue de Saint-Jean (2026-12-22, branch granny-mirror; moved from Bel-Air the same day)
+`web/granny.js` (shooter, hooks next to the sound system's): a gilt mirror (glass 1.7 x 2.3 m) on a south-facing façade of the
+rue de Saint-Jean (`SPOT`, scene 864.2/1821.9; snapped at run time to the nearest `X.blocks` edge with open ground in front).
+It is a real mirror, except that you are an old granny in it (bun, thick glasses, shawl, slippers, cane, handbag).
 - Reflection: the eye is mirrored behind the wall and `cam` looks out through the glass with an off-axis frustum fitted to
   the glass (near plane = the glass), rendered to `rt` with `renderer` (new in view3d's gameCtx), shadow map frozen. The glass
-  shader flips u and redoes the ink outline from the target's depth. Drawn only within 28 m, in front and on screen: every
-  frame within 9 m, every 3rd beyond (half of that on touch, 384 px instead of 768).
+  shader flips u and redoes the ink outline from the target's depth. Only within 24 m, in front and on screen.
+- Cost: v1 redrew the whole city (2.6 M triangles, 1.5 M of them LineSegments2 outlines) and crashed Seb's Mac (never
+  reproduced headless). Now `listSkips()` leaves out every LineSegments2, the merged city meshes (`X.isCity`; a local
+  `prisms` copy of the blocks within 260 m stands in) and meshes > 150 m away; no MSAA; 30 Hz at most, halved whenever
+  the game averages > 40 ms a frame; an exception turns the glass grey instead of stopping the game.
 - The granny is visible only during that pass (the first-person weapon is hidden in it). `pose()` copies yaw, pitch, walking,
   recoil and melee swings; she holds `vm`'s geometry, except the Les Paul, worn across the apron without cane or bag.
 - Looking at yourself within 4.5 m pops a line (`LINES`) with a quavering voice. Hidden in 1840. Map label MIROIR.
-- Debug: `?mode=shoot&debug` -> `__shoot.mi` (teleport(distance, side), granny, reflect, wall).
+- Debug: `?mode=shoot&debug` -> `__shoot.mi` (teleport(distance, side), granny, reflect, wall, skips(), pace()).

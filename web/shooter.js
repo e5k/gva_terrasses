@@ -1411,8 +1411,8 @@ export function startShooter(V3, app) {
     mode: () => mode, past: () => past, enemies: () => enemies, heal: n => { if (pl.hp < 100) { pl.hp = Math.min(100, pl.hp + n); hud(); } },
     getCell: (x, z) => (x < 0 || z < -NZ || x >= SX || z >= SZ) ? 255 : occ[(z + NZ) * SX + x], setCell });
   PLACES.push(["SOUND SYSTEM", SS.home.x, SS.home.z, "#e8b830"]);
-  // a mirror on a façade of the Place de Bel-Air (granny.js): the square is reflected in it, and you are an old granny
-  const MI = makeGranny({ THREE, scene, camera, renderer: X.renderer, vm, flashMesh, guitar: VM.guitar, lesPaul, blocks: X.blocks, vox, toon, rnd, clamp, pl, free, groundAt, surfaceAt, tone, pop,
+  // a mirror on a façade of the rue de Saint-Jean (granny.js): the street is reflected in it, and you are an old granny
+  const MI = makeGranny({ THREE, scene, camera, renderer: X.renderer, vm, flashMesh, guitar: VM.guitar, lesPaul, blocks: X.blocks, prisms: X.lite && X.prisms, wallCol: X.CLS?.[1], isCity: X.isCity, vox, toon, rnd, clamp, pl, free, groundAt, surfaceAt, tone, pop,
     touch: TOUCH, mode: () => mode, yaw: () => yaw, pitch: () => pitch, recoil: () => recoil, swing: () => swingT > 0 && isMelee(weapon) ? Math.sin(Math.PI * (1 - swingT / WEAPONS[weapon].swing)) : 0,
     place: (x, z, a) => { pl.x = x; pl.z = z; pl.y = surfaceAt(x, z) + EYE; yaw = a; pitch = 0; } });
   PLACES.push(["MIROIR", MI.home.x, MI.home.z, "#e6e6ea"]);
