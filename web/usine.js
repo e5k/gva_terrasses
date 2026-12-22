@@ -5,13 +5,17 @@
 // - river side (barrage du Seujet): the airlock and LE REZ, the big concert hall.
 // Sources: floor plans on usine.ch/espaces (who sits where), the Rez's technical rider and light plot (stage 7.86 x 5.70 m,
 // 0.92 m high, 3.50 m clearance), culture-accessible.ch (which side the bars, toilets, cloakrooms and stairs are on), photos
-// on usine.ch and rez-usine.ch (the Makhno's gas-cylinder bar, the Zoo's glass roof). Everything else, and every size not
+// on usine.ch and rez-usine.ch (the Makhno's gas-cylinder bar and drinks board, the black tagged entrance, the Zoo's glass roof). Everything else, and every size not
 // listed here, is estimated from the footprint and the façade bays.
+//
+// Seb: no club names over the doors or behind the bands, and no labels saying what a room is.
 //
 // Frame: u = metres inwards (west) from the façade on the place, v = metres to the south of its middle, y = metres above the
 // ground floor. The rooms sit where they are in the city, so the Makhno's windows look out on the real streets: the drawn
 // building is taken away while you are inside (view3d hideBlocks). Walking is done here (floors and solid boxes), not on
 // the shooter's 1 m grid. Lighting is our own too (a few coloured lamps per room), the sun does not come in.
+
+import { makeGraffiti } from "./graffiti.js";
 
 const ORIGIN = [1239.85, 1965.45], SA = 0.0825, CA = Math.sqrt(1 - SA * SA);     // scene coordinates, axis of the façade
 const IN_BLOCK = [1210, 1967];                 // a point inside the building's outline
@@ -123,7 +127,7 @@ export function makeUsine(G) {
   function picture(r, tex, u, y, v, w, h, face, opts = {}) {
     const g = new THREE.PlaneGeometry(w, h); geos.push(g);
     g.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
-    const own = opts.glow ? new THREE.MeshBasicMaterial({ map: tex, fog: false, transparent: !!opts.clear, alphaTest: opts.clear ? 0.4 : 0 }) : lit(r, { map: tex, transparent: !!opts.clear, alphaTest: opts.clear ? 0.4 : 0 });
+    const own = opts.glow ? new THREE.MeshBasicMaterial({ map: tex, fog: false, transparent: !!opts.clear, alphaTest: opts.clear ? 0.03 : 0 }) : lit(r, { map: tex, transparent: !!opts.clear, alphaTest: opts.clear ? 0.03 : 0 });
     if (opts.glow) mats.push(own); if (opts.clear) own.depthWrite = false;
     const m = new THREE.Mesh(g, own); m.position.set(-u, y, v);
     m.rotation.set(0, { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.PI / 2 }[face], 0); m.rotateZ(opts.tilt || 0); m.rotateX(opts.lean || 0);
@@ -131,30 +135,7 @@ export function makeUsine(G) {
   }
   const font = (px, f = "Impact, 'Arial Black', sans-serif") => `${px}px ${f}`;
   const text = (s, fg, bg, w = 512, h = 128, px = 90, f) => canvas(w, h, g => { if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); } g.fillStyle = fg; g.font = font(px, f); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, w / 2, h / 2 + px * 0.04, w * 0.94); });
-  const LOUD = ["#e8432e", "#f2c418", "#3fb0a0", "#f4f1e8", "#e87ab0", "#58a04a", "#4a78c8", "#1a1a1e"];
-  const stickers = (w, h, n, bg) => canvas(w, h, g => {
-    g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    const words = ["PUNK", "ZOO", "PTR", "REZ", "DUB", "1312", "SQUAT", "NOISE", "SKA", "KAB", "LOVE", "OI!", "USINE", "RAVE"];
-    for (let k = 0; k < n; k++) {
-      g.save(); g.translate(rnd(0, w), rnd(0, h)); g.rotate(rnd(-0.5, 0.5)); const a = rnd(16, 44), b = a * rnd(0.5, 1); g.fillStyle = pick(LOUD);
-      if (k % 3) g.fillRect(-a / 2, -b / 2, a, b); else { g.beginPath(); g.arc(0, 0, a / 2, 0, 7); g.fill(); }
-      g.fillStyle = "#101014"; g.font = font(a * 0.34); g.textAlign = "center"; g.fillText(pick(words), 0, a * 0.12); g.restore();
-    }
-  });
-  const tags = (w, h, n) => canvas(w, h, g => {    // on a clear ground: only the paint is drawn on the wall
-    const words = ["USINE", "VIVE L'USINE", "RHINO", "ARTAMIS", "GE", "PAS DE NAZIS", "BRUIT", "LIBRE", "ZOO", "MOLOKO", "NUIT", "RESISTE", "KAB", "ETAT D'URGENCES"];
-    g.textAlign = "center"; g.lineJoin = "round";
-    for (let k = 0; k < n; k++) {
-      g.save(); g.translate(rnd(0.04, 0.96) * w, rnd(0.12, 0.92) * h); g.rotate(rnd(-0.2, 0.2)); const s = rnd(0.1, k < n / 5 ? 0.38 : 0.18) * h, t = words[k % words.length];
-      g.font = `italic ${font(s)}`; g.strokeStyle = "#141418"; g.lineWidth = s * 0.16; if (s > h * 0.18) g.strokeText(t, 0, 0); g.fillStyle = pick(LOUD); g.fillText(t, 0, 0); g.restore();
-    }
-  });
-  const poster = (a, b, bg, fg) => canvas(160, 226, g => {
-    g.fillStyle = bg; g.fillRect(0, 0, 160, 226); g.fillStyle = fg; g.textAlign = "center";
-    for (let k = 0; k < 9; k++) { g.globalAlpha = 0.35; g.beginPath(); g.arc(rnd(20, 140), rnd(80, 170), rnd(8, 34), 0, 7); g.fill(); } g.globalAlpha = 1;
-    g.font = font(38); g.fillText(a, 80, 48, 148); g.font = font(20); g.fillText(b, 80, 200, 148); g.fillText("L'USINE", 80, 220);
-  });
-  const POSTERS = [["PUNK", "SAMEDI 22H", "#e8432e", "#f4f1e8"], ["DUB", "SOUND SYSTEM", "#f2c418", "#141418"], ["NOISE", "PRIX LIBRE", "#f4f1e8", "#141418"], ["TECHNO", "ZOO 23H-5H", "#2a2a6a", "#7af0d0"], ["SKA", "1ER ETAGE", "#141418", "#f4f1e8"], ["HIP-HOP", "REZ", "#58a04a", "#141418"]].map(p => poster(...p));
+  const { wall: paint, stickers, posters, menuMakhno, menuRez, menuZoo } = makeGraffiti(canvas, rnd, G.touch), POSTERS = posters();
   // projections: moving patterns that need no lamp (the Zoo's VJs). attribute color = the tint
   const vjU = { t: { value: 0 }, beat: { value: 0 }, look: { value: 0 } };
   function projection(r, geo, scale = 1, opacity = 1) {
@@ -252,16 +233,16 @@ export function makeUsine(G) {
     wall(r, "u", 2.6, 0.3, 13.3, 0, H, wl);
     wall(r, "u", -2.72, 0.3, S0, 0, H, wl, [[1.5, 3.1, 1.05, 2.15]]);                  // ticket window, right of the door
     box(r, 1.3, 0.9, -4.2, 3.3, 2.4, -3.9, 0x5a3a2a); box(r, 1.4, 0.98, -2.95, 3.2, 1.05, -2.5, WOOD); actor(r, 2.3, 0, -3.4, 2.3, 0, 2, { arms: 0 });
-    picture(r, text("CAISSE", "#f4f1e8", "#9c2a22", 256, 64, 48), 2.3, 2.42, -2.59, 1.3, 0.32, "S");
+    
     wall(r, "u", -2.72, S2 - 0.1, 13.3, 0, H, wl); wall(r, "v", 13.2, -2.7, 2.7, 0, H, wl);
     box(r, 0.3, H, -2.72, 13.3, F1 - 0.02, 2.72, 0x8d8478);                            // slab over the hall
-    picture(r, tags(1536, 400, 46), 6.6, 2.2, 2.58, 12.2, 3.2, "N", { clear: 1 }); picture(r, stickers(256, 512, 80, "#5a5048"), 4.7, 1.5, -2.58, 1.6, 2.2, "S");
-    picture(r, tags(512, 400, 18), 13.18, 2.2, 0, 4.6, 3.2, "E", { clear: 1 });
+    picture(r, paint(2048, 640, { black: 0.76, say: 3 }), 6.75, 1.92, 2.58, 12.8, 3.84, "N", { clear: 1 });      // black gloss, as at the real entrance, and twenty years of tags
+    picture(r, paint(512, 640, { black: 0.76 }), 4.55, 1.92, -2.585, 2.9, 3.84, "S", { clear: 1 }); picture(r, paint(192, 640, { black: 0.76, say: 0 }), 0.95, 1.92, -2.585, 1.1, 3.84, "S", { clear: 1 });
+    picture(r, stickers(256, 512, 60), 4.75, 1.35, -2.57, 1.1, 2.2, "S", { clear: 1 }); for (const v of [-1.3, 1.3]) picture(r, stickers(96, 512, 34, "#1c1b1e"), 0.42, 1.35, v, 0.5, 2.6, "W");
+    picture(r, paint(840, 640, { black: 0.76 }), 13.18, 1.92, 0, 5.1, 3.84, "E", { clear: 1 });
     // Urgence Disk's door (record shop, closed) and the lift
-    box(r, 3.0, 0, 2.5, 4.4, 2.3, 2.62, 0x2a2a30); picture(r, text("URGENCE DISK", "#f2c418", "#141418", 512, 96, 66), 3.7, 2.55, 2.48, 1.8, 0.36, "N");
+    box(r, 3.0, 0, 2.5, 4.4, 2.3, 2.62, 0x2a2a30); picture(r, stickers(128, 256, 26), 3.7, 1.35, 2.485, 1.0, 1.7, "N", { clear: 1 });
     for (const [y, v] of [[0, -2.58], [F1, -2.58]]) { box(r, 11.3, y, v - 0.06, 12.6, y + 2.15, v, STEEL); box(r, 11.94, y, v - 0.02, 11.96, y + 2.15, v + 0.02, K); box(r, 11.05, y + 1.05, v - 0.03, 11.18, y + 1.25, v + 0.01, 0xe8d890); }
-    // signs for the way up
-    picture(r, canvas(384, 256, g => { g.fillStyle = "#141418"; g.fillRect(0, 0, 384, 256); g.fillStyle = "#f4f1e8"; g.font = font(44); g.fillText("1ER ETAGE", 20, 56); g.fillStyle = "#e8432e"; g.fillText("< MOLOKO / MAKHNO", 20, 122, 344); g.fillStyle = "#7af0d0"; g.fillText("LE ZOO >", 20, 178); g.fillStyle = "#f2c418"; g.font = font(28); g.fillText("LE REZ: ENTREE COTE RHONE", 20, 230, 344); }), 9.6, 2.2, -2.58, 1.8, 1.2, "S");
     tube(r, [0.5, 4.6, 2.2], [13, 4.6, 2.2], 0.14, STEEL); tube(r, [0.5, 4.7, 1.8], [13, 4.7, 1.8], 0.05, RED, 6);
     // stairs: up to the north, turn, back to the south (15 + 15 steps)
     const rise = F1 / 30, run = (V0 - V1) / 15;
@@ -276,7 +257,7 @@ export function makeUsine(G) {
     box(r, S0, F1 / 2 - 0.3, -HV, S3, F1 / 2, V1, 0x8a857c); solid(S1, V1, S2, V0, 0, F1 + 1);
     const T = F1 + 3.3;
     wall(r, "v", S0 - 0.12, -HV, V0, 0, T, wl); wall(r, "v", S3, -HV, V0, 0, T, wl); wall(r, "u", -HV - 0.12, S0, S3, 0, T, wl);
-    picture(r, tags(1024, 512, 30), 8.4, 5.2, -HV + 0.02, 4.7, 4.6, "S", { clear: 1 }); picture(r, tags(1024, 700, 34), S3 - 0.02, 4.2, -5.5, 5.6, 4.6, "E", { clear: 1 }); picture(r, tags(1024, 700, 34), S0 + 0.02, 4.2, -5.5, 5.6, 4.6, "W", { clear: 1 });
+    picture(r, paint(1024, 1024, { k: 0.65 }), 8.4, 5.2, -HV + 0.02, 4.7, 4.7, "S", { clear: 1 }); picture(r, paint(1280, 1024, { k: 0.65 }), S3 - 0.02, 4.4, -5.5, 5.7, 4.6, "E", { clear: 1 }); picture(r, paint(1280, 1024, { k: 0.65 }), S0 + 0.02, 4.0, -5.5, 5.7, 4.6, "W", { clear: 1 });
     box(r, 5.7, T, -HV - 0.1, 18.5, T + 0.1, 0.95, 0x9a9184);
     // the corridor upstairs
     floor(5.9, -2.6, 18.5, 0.8, F1);
@@ -285,9 +266,7 @@ export function makeUsine(G) {
     wall(r, "u", -2.72, S3, 18.5, F1, T, wl); wall(r, "u", 0.8, 5.8, 18.5, F1, T, wl); wall(r, "v", 5.82, -2.7, 0.9, F1, T, wl, [[-2.3, -0.7, F1, F1 + 2.25]], 0.1);
     wall(r, "v", 18.4, -2.7, 0.9, F1, T, wl, [[-2.1, -0.4, F1, F1 + 2.3]], 0.1);
     for (const u of [14.2, 15.8]) { box(r, u, F1, 0.72, u + 0.95, F1 + 2.05, 0.8, 0x4a5a6a); picture(r, text("WC", "#141418", "#f4f1e8", 128, 128, 80), u + 0.47, F1 + 1.6, 0.7, 0.3, 0.3, "N"); }
-    picture(r, tags(1024, 256, 30), 9.8, F1 + 1.5, 0.78, 7.4, 2.4, "N", { clear: 1 }); picture(r, stickers(512, 256, 120, "#6a5f54"), 15.6, F1 + 1.4, -2.58, 4.4, 2.0, "S");
-    picture(r, text("LE ZOO", "#141418", "#7af0d0", 256, 96, 74), 18.38, F1 + 2.62, -1.25, 1.5, 0.55, "E", { glow: 1 });
-    picture(r, text("MOLOKO", "#f4f1e8", "#5a1a1a", 256, 80, 60), 5.96, F1 + 2.6, -1.5, 1.4, 0.44, "W");
+    picture(r, paint(1536, 560, { black: 0.7, say: 2, k: 0.9 }), 9.95, F1 + 1.45, 0.78, 8.1, 2.9, "N", { clear: 1 }); picture(r, paint(1280, 560, { black: 0.7, k: 0.9 }), 14.65, F1 + 1.45, -2.585, 7.4, 2.9, "S", { clear: 1 }); picture(r, stickers(256, 512, 60), 17.6, F1 + 1.3, -2.57, 1.1, 2.2, "S", { clear: 1 });
     POSTERS.forEach((p, k) => { picture(r, p, 1.4 + k * 1.9, 3.9, 2.56, 0.7, 1.0, "N", { tilt: rnd(-0.06, 0.06) }); });
     lamp(r, 3, 4.4, 0, 9, 0xffdca8, 1.1); lamp(r, 9.5, 4.4, 0, 9, 0xffdca8, 0.9); lamp(r, 8.4, 7.9, -6.5, 9, 0xffe8c8, 1.0); lamp(r, 8.5, 7.9, -1, 7, 0xffdca8, 0.8); lamp(r, 14.5, 7.9, -1, 7, 0xffc890, 0.8);
     lamp(r, 18, 7.2, -1.2, 5, 0x7a5aff, 1.4); lamp(r, 6.4, 7.2, -1.5, 3.5, 0xff5a3a, 1.0);
@@ -318,16 +297,10 @@ export function makeUsine(G) {
     for (let k = 0; k < 6; k++) { box(r, 3.9, y + 1.16, 2.3 + k * 0.13, 3.98, y + 1.28, 2.38 + k * 0.13, 0xe8f0f0); }
     for (const h of [1.35, 1.75]) { box(r, W - 0.3, y + h, b0 + 0.2, W, y + h + 0.04, b1 - 0.1, K); for (let k = 0; k < 22; k++) { const v = b0 + 0.3 + k * 0.155, c = [0x3a6a3a, 0x8a4a1e, 0xd8c890, 0x7a2a2a, 0xc8d8d8, 0x2a3a2a][(k * 5 + h * 20 | 0) % 6]; box(r, W - 0.2, y + h + 0.04, v, W - 0.12, y + h + 0.24, v + 0.08, c); box(r, W - 0.175, y + h + 0.24, v + 0.025, W - 0.145, y + h + 0.32, v + 0.055, c); } }
     box(r, W - 0.35, y + 0.0, b0, W, y + 0.95, b1, 0x2a2a30);
-    picture(r, canvas(1024, 384, g => {
-      g.fillStyle = "#17191a"; g.fillRect(0, 0, 1024, 384); g.strokeStyle = "#5a3a22"; g.lineWidth = 14; g.strokeRect(7, 7, 1010, 370); g.fillStyle = "#f4f1e8"; g.textAlign = "center"; g.font = font(88); g.fillText("LA MAKHNO", 512, 98);
-      const c = [["VINS", ["ROUGE 4.-", "BLANC 4.-", "CHAUD 5.-"]], ["BIERES", ["PRESSION 4.-", "DOPPEL 6.-", "SANS ALCOOL 4.-"]], ["ALCOOLS FORTS", ["ABSINTHE 6.-", "GENTIANE 5.-", "VODKA 6.-"]], ["SANS ALCOOL", ["SIROP 1.-", "MATE 4.-", "CAFE 2.-"]]];
-      c.forEach(([t, l], k) => { const x = 134 + k * 252; g.font = font(34); g.fillStyle = k % 2 ? "#e8432e" : "#f2c418"; g.fillText(t, x, 168, 232); g.fillStyle = "#e8e4d8"; g.font = "26px 'Comic Sans MS', 'Chalkboard SE', cursive"; l.forEach((s, q) => g.fillText(s, x, 220 + q * 44, 236)); });
-    }), W - 0.32, y + 2.6, 1.6, 3.6, 1.15, "E", { lean: 0.22 });
-    tube(r, [W - 0.35, T - 0.25, CV], [W - 0.35, T - 0.25, -0.2], 0.2, 0xa82a20, 10); tube(r, [W - 0.35, T - 0.25, -0.2], [W - 0.35, T - 0.25, -HV], 0.2, STEEL, 10);
+    picture(r, menuMakhno(), W - 0.32, y + 2.57, 1.6, 3.72, 1.017, "E", { lean: 0.22 });
+    tube(r, [W - 0.35, T - 0.13, CV], [W - 0.35, T - 0.13, -0.2], 0.15, 0xa82a20, 10); tube(r, [W - 0.35, T - 0.13, -0.2], [W - 0.35, T - 0.13, -HV], 0.15, STEEL, 10);
     actor(r, 5.05, y, 0.6, 3, 0.6, 5, { top: K, arms: 0 }); actor(r, 5.1, y, 2.5, 3, 2.3, 1, { top: 0x7a2a2a, hair: 2, arms: 3 });
-    // red and black, stencilled on the white wall
-    picture(r, canvas(256, 384, g => { g.fillStyle = "#cfc5b0"; g.fillRect(0, 0, 256, 384); g.fillStyle = "#b8261c"; g.beginPath(); g.moveTo(14, 20); g.lineTo(242, 20); g.lineTo(14, 350); g.fill(); g.fillStyle = "#141418"; g.beginPath(); g.moveTo(242, 20); g.lineTo(242, 350); g.lineTo(14, 350); g.fill(); g.fillStyle = "#f4f1e8"; g.font = font(62); g.textAlign = "center"; ["MA", "KH", "NO"].forEach((s, k) => g.fillText(s, 128, 118 + k * 88)); }), W - 0.02, y + 1.75, -4.1, 1.3, 1.95, "E");
-    picture(r, canvas(512, 128, g => { g.clearRect(0, 0, 512, 128); g.fillStyle = "#8a2a24"; g.font = font(104); g.textAlign = "center"; g.fillText("MOLOKO", 256, 104, 490); g.globalCompositeOperation = "destination-out"; for (let k = 0; k < 160; k++) g.fillRect(rnd(0, 512), rnd(0, 128), rnd(2, 14), rnd(1, 4)); }), W - 0.02, y + 2.1, -6.5, 2.4, 0.6, "E", { clear: 1 });   // the old name, half rubbed off
+    picture(r, paint(1024, 768, { density: 0.45, say: 1 }), W - 0.02, y + 1.5, -5.4, 4.0, 3.0, "E", { clear: 1 });
     // stools, ledge along the windows, tables and the sticker bench at the end
     const stool = (u, v, h = 0.76) => { tube(r, [u, y + h - 0.05, v], [u, y + h, v], 0.18, WOOD, 10); tube(r, [u, y, v], [u, y + h - 0.05, v], 0.035, K, 6); box(r, u - 0.17, y, v - 0.17, u + 0.17, y + 0.015, v + 0.17, STEEL); solid(u - 0.12, v - 0.12, u + 0.12, v + 0.12, y, y + 0.7); };
     for (let k = 0; k < 5; k++) stool(3.35, 0.05 + k * 0.78); for (let k = 0; k < 4; k++) stool(1.05, -2.1 + k * 1.15);
@@ -356,9 +329,8 @@ export function makeUsine(G) {
     for (let u = 1.6; u < S; u += 0.9) tube(r, [u, y + 2.2, HV - 0.35], [u + 0.05, y + 2.2, HV - 0.35], 0.285, 0x6a7076, 10, false);
     for (const v of [4.6, 7.4]) { box(r, S - 0.35, y + 1.9, v - 0.25, S + 0.1, y + 2.75, v + 0.3, K); box(r, S - 0.37, y + 2.0, v - 0.15, S - 0.35, y + 2.6, v + 0.2, 0x3a3a40); }
     tube(r, [S + 0.5, T - 0.35, CV + 0.2], [S + 0.5, T - 0.35, HV - 0.1], 0.04, STEEL, 6); for (const v of [4.8, 5.7, 6.6, 7.5]) { tube(r, [S + 0.5, T - 0.4, v], [S + 0.75, T - 0.62, v], 0.1, K, 8); }
-    picture(r, canvas(384, 256, g => { g.fillStyle = "#e8e2d2"; g.fillRect(0, 0, 384, 256); g.save(); g.translate(192, 128); for (let k = 0; k < 20; k++) { g.rotate(Math.PI / 10); g.fillStyle = "#c8c0ac"; g.fillRect(70, -4, 200, 8); } g.restore(); g.fillStyle = "#141418"; g.beginPath(); g.arc(192, 128, 92, 0, 7); g.fill(); g.fillStyle = "#e8e2d2"; g.beginPath(); g.arc(192, 128, 72, 0, 7); g.fill(); g.fillStyle = "#c23a22"; g.beginPath(); g.moveTo(140, 92); g.lineTo(232, 82); g.lineTo(226, 128); g.lineTo(150, 136); g.fill(); g.fillStyle = "#141418"; g.beginPath(); g.moveTo(158, 118); g.lineTo(246, 110); g.lineTo(238, 156); g.lineTo(166, 162); g.fill(); g.font = font(17); g.textAlign = "center"; g.fillText("PAS DE NAZIS", 192, 53); g.fillStyle = "#e8e2d2"; g.fillText("ANTIFA", 192, 51); g.fillText("GENEVE", 192, 218); }), 13.18, y + 1.95, 6.15, 1.9, 1.27, "E");
-    picture(r, stickers(256, 384, 120, "#26262c"), 8.9, y + 1.1, CV + 0.14, 1.3, 2.1, "S"); picture(r, tags(1024, 256, 26), 5.8, y + 1.7, CV + 0.14, 4.6, 1.9, "S", { clear: 1 }); picture(r, POSTERS[0], 3.6, y + 1.5, CV + 0.14, 0.6, 0.85, "S");
-    picture(r, text("CONCERTS", "#f4f1e8", "#9c2a22", 256, 64, 46), 2.1, y + 2.6, CV - 0.02, 1.5, 0.38, "N");
+    picture(r, canvas(384, 256, g => { g.fillStyle = "#e8e2d2"; g.fillRect(0, 0, 384, 256); g.save(); g.translate(192, 128); for (let k = 0; k < 20; k++) { g.rotate(Math.PI / 10); g.fillStyle = "#c8c0ac"; g.fillRect(70, -4, 200, 8); } g.restore(); g.fillStyle = "#141418"; g.beginPath(); g.arc(192, 128, 92, 0, 7); g.fill(); g.fillStyle = "#e8e2d2"; g.beginPath(); g.arc(192, 128, 72, 0, 7); g.fill(); g.fillStyle = "#c23a22"; g.beginPath(); g.moveTo(140, 92); g.lineTo(232, 82); g.lineTo(226, 128); g.lineTo(150, 136); g.fill(); g.fillStyle = "#141418"; g.beginPath(); g.moveTo(158, 118); g.lineTo(246, 110); g.lineTo(238, 156); g.lineTo(166, 162); g.fill(); }), 13.18, y + 1.95, 6.15, 1.9, 1.27, "E");
+    picture(r, paint(1536, 672, { black: 1, say: 2 }), 6.5, y + 1.5, CV + 0.135, 6.6, 2.9, "S"); picture(r, stickers(256, 384, 70), 8.9, y + 1.1, CV + 0.15, 1.3, 2.1, "S", { clear: 1 }); picture(r, POSTERS[0], 3.6, y + 1.5, CV + 0.15, 0.6, 0.85, "S");
     actor(r, 11.2, y + 0.52, 6.1, 5, 6.1, 4, { hair: 4, arms: 1, bpm: 92, jump: 0.05 }); actor(r, 12.2, y + 0.52, 7.4, 5, 6.5, 3, { play: "guitar", bpm: 92, jump: 0.04 }); actor(r, 12.2, y + 0.52, 4.9, 5, 5.6, 0, { play: "bass", bpm: 92, jump: 0.04 });
     drums(r, 12.45, y + 0.52, 6.15, 0.8); actor(r, 12.9, y + 0.52, 6.15, 5, 6.15, 1, { play: "drums", hair: 5, bpm: 92, jump: 0.03 });
     crowd(r, G.touch ? 9 : 16, [5.6, 4.5, 9.7, 7.5, y], [12, 6.1], { bpm: 92, jump: 0.07, aisle: 6.2 });
@@ -403,14 +375,14 @@ export function makeUsine(G) {
     // right of the door: toilets, then the bar all the way to the stage. Left: the cloakroom
     wall(r, "v", 21.4, -HV, -4.7, y, y + 2.8, 0x4a4458); wall(r, "u", -4.8, U0 + 0.1, 21.5, y, y + 2.8, 0x4a4458); box(r, U0, y + 2.8, -HV, 21.5, y + 2.9, -4.68, INK);
     for (const u of [18.9, 20.2]) { box(r, u, y, -4.7, u + 0.9, y + 2.05, -4.64, 0x7a4a9a); picture(r, text("WC", "#141418", "#7af0d0", 128, 128, 80), u + 0.45, y + 1.6, -4.62, 0.3, 0.3, "S"); }
-    box(r, U0 + 0.1, y, 3.4, 21.6, y + 1.05, 3.9, WOODD, true); box(r, 21.2, y, 3.9, 21.6, y + 1.05, HV, WOODD, true); picture(r, text("VESTIAIRE", "#141418", "#f2c418", 384, 80, 62), 20.0, y + 2.5, 3.5, 2.2, 0.46, "N", { glow: 1 });
+    box(r, U0 + 0.1, y, 3.4, 21.6, y + 1.05, 3.9, WOODD, true); box(r, 21.2, y, 3.9, 21.6, y + 1.05, HV, WOODD, true);
     actor(r, 20.2, y, 4.6, 20.2, 0, 6, { arms: 0 }); for (let k = 0; k < 14; k++) box(r, 18.9 + k * 0.17, y + 0.75, 7.0, 19.0 + k * 0.17, y + 1.6, 7.5, [0x2a2a30, 0x7a2a2a, 0x3a4a5a, 0x8a7a5a, 0x4a3a5a][k % 5]); tube(r, [18.8, y + 1.65, 7.25], [21.3, y + 1.65, 7.25], 0.03, STEEL, 6);
     const B0 = 22.2, B1 = 37.2;
     box(r, B0, y, -6.5, B1, y + 1.08, -6.0, INK); solid(B0, -HV, B1, -5.9, y, y + 1.2); box(r, B0 - 0.05, y + 1.08, -6.6, B1 + 0.05, y + 1.15, -5.85, 0x8a7ab0);
     for (let u = B0; u < B1 - 0.2; u += 1.5) box(r, u + 0.08, y + 0.15, -5.99, u + 1.4, y + 0.95, -5.96, 0x3a3058);
     for (const h of [1.2, 1.65, 2.1]) { box(r, B0 + 0.3, y + h, -HV + 0.02, B1 - 0.3, y + h + 0.04, -HV + 0.32, K); for (let k = 0; k < 60; k++) box(r, B0 + 0.4 + k * 0.236, y + h + 0.04, -HV + 0.12, B0 + 0.49 + k * 0.236, y + h + 0.3, -HV + 0.21, [0x5ac8a0, 0xc87ad0, 0xe8b050, 0x5a8ad8, 0xd8e0e8][(k * 3 + h * 10 | 0) % 5]); }
     for (const [u, k] of [[24.5, 2], [28.5, 7], [32.5, 3], [35.5, 4]]) actor(r, u, y, -7.2, u + rnd(-1, 1), 0, k, { arms: k % 2 ? 3 : 0, bpm: 128, jump: 0.03 });
-    picture(r, text("BAR", "#ff5ac0", null, 256, 128, 110), 29.5, y + 2.85, -HV + 0.05, 1.8, 0.9, "S", { clear: 1, glow: 1 });
+    menuZoo().forEach((m, k) => { const u = 34.0 - k * 4.4; picture(r, m, u, y + 2.85, -6.88, 1.5, 1.05, "S", { glow: 1 }); box(r, u - 0.77, y + 2.31, -6.94, u + 0.77, y + 3.39, -6.9, K); for (const q of [-0.6, 0.6]) box(r, u + q - 0.01, y + 3.39, -6.93, u + q + 0.01, T, -6.91, K); });      // hung over the bar, in front of the duct
     // the stage: DJ behind a honeycomb of lit triangles, projections all round (scenography changes every month; this is after a photo)
     const S = 39.3, sh = 0.75;
     box(r, S, y, -C, U1, y + sh, C, INK, true); box(r, S, y + sh, -C, U1, y + sh + 0.02, C, 0x4a4060);
@@ -453,9 +425,9 @@ export function makeUsine(G) {
     // the airlock: ticket hatch, the cloakroom one step up, the ramp into the hall
     floor(14.6, -HV, 18.6, -2.9, 0); box(r, 14.5, -0.06, -HV, 18.6, 0, -2.8, 0x5a504a);
     wall(r, "u", -HV - 0.12, 14.5, 18.6, 0, 3.4, 0x8a3028, [[15.6, 17.4, 0, 2.5]]); box(r, 15.6, 0, -HV - 0.14, 17.4, 2.5, -HV - 0.06, 0x2a2a30); box(r, 16.48, 0, -HV - 0.06, 16.52, 2.5, -HV - 0.03, STEEL); picture(r, text("SORTIE", "#ffffff", "#1a8a4a", 256, 64, 48), 16.5, 2.75, -HV + 0.02, 1.0, 0.25, "S", { glow: 1 });
-    wall(r, "v", 14.48, -HV, -2.8, 0, 3.4, 0x8a3028, [[-7.2, -5.8, 1.05, 2.1]]); box(r, 13.2, 0.9, -7.4, 13.5, 2.4, -5.6, 0x5a3a2a); box(r, 14.3, 0.98, -7.3, 14.95, 1.05, -5.7, WOOD); actor(r, 13.9, 0, -6.5, 17, -6.5, 7, { arms: 0 }); picture(r, text("BILLETTERIE", "#141418", "#f2c418", 384, 80, 60), 14.62, 2.4, -6.5, 1.5, 0.32, "W");
-    wall(r, "u", -2.9, 14.5, 18.6, 0, 3.4, 0x8a3028, [[14.9, 17.9, 1.0, 2.3]]); box(r, 14.8, 0, -3.3, 18.0, 0.16, -2.9, CONC); box(r, 14.8, 0.94, -3.1, 18.0, 1.0, -2.6, WOOD); actor(r, 16.4, 0.16, -2.2, 16.4, -6, 0, { arms: 0 }); box(r, 14.6, 0.9, -1.2, 18.4, 2.5, -1.1, 0x3a2a2a); for (let k = 0; k < 16; k++) box(r, 14.9 + k * 0.19, 1.0, -1.6, 15.03 + k * 0.19, 1.9, -1.2, [0x2a2a30, 0x7a2a2a, 0x3a4a5a, 0x8a7a5a][k % 4]); picture(r, text("VESTIAIRE", "#141418", "#f2c418", 384, 80, 62), 16.4, 2.55, -2.92, 1.8, 0.36, "N");
-    box(r, 14.5, 3.4, -HV - 0.1, 18.6, 3.5, -1, 0x4a2420);
+    wall(r, "v", 14.48, -HV, -2.8, 0, 3.4, 0x8a3028, [[-7.2, -5.8, 1.05, 2.1]]); box(r, 13.2, 0.9, -7.4, 13.5, 2.4, -5.6, 0x5a3a2a); box(r, 14.3, 0.98, -7.3, 14.95, 1.05, -5.7, WOOD); actor(r, 13.9, 0, -6.5, 17, -6.5, 7, { arms: 0 });
+    wall(r, "u", -2.9, 14.5, 18.6, 0, 3.4, 0x8a3028, [[14.9, 17.9, 1.0, 2.3]]); box(r, 14.8, 0, -3.3, 18.0, 0.16, -2.9, CONC); box(r, 14.8, 0.94, -3.1, 18.0, 1.0, -2.6, WOOD); actor(r, 16.4, 0.16, -2.2, 16.4, -6, 0, { arms: 0 }); box(r, 14.6, 0.9, -1.2, 18.4, 2.5, -1.1, 0x3a2a2a); for (let k = 0; k < 16; k++) box(r, 14.9 + k * 0.19, 1.0, -1.6, 15.03 + k * 0.19, 1.9, -1.2, [0x2a2a30, 0x7a2a2a, 0x3a4a5a, 0x8a7a5a][k % 4]);
+    box(r, 14.5, 3.4, -HV - 0.1, 18.6, 3.5, -1, 0x4a2420); picture(r, paint(560, 640, { density: 0.8 }), 14.62, 1.7, -4.35, 2.8, 3.2, "W", { clear: 1 }); picture(r, stickers(256, 128, 30), 16.4, 0.6, -2.92, 2.0, 0.7, "N", { clear: 1 });
     // the hall
     floor(U0 - 0.1, -HV, U1, HV, 0); box(r, U0, -0.06, -HV, U1, 0, HV, 0x55504e);
     wall(r, "v", U0, -HV, HV, 0, T, dk, [[-6.6, -4.4, 0, 2.5]]); wall(r, "u", -HV - 0.12, U0, U1, 0, T, dk); wall(r, "u", HV, U0, U1, 0, T, dk); wall(r, "v", U1, -HV, HV, 0, T, INK);
@@ -474,7 +446,7 @@ export function makeUsine(G) {
     for (const q of [1.25, 1.7, 2.15]) { box(r, B0 + 0.3, q, HV - 0.32, B1 - 0.3, q + 0.04, HV - 0.02, K); for (let k = 0; k < 44; k++) box(r, B0 + 0.4 + k * 0.23, q + 0.04, HV - 0.21, B0 + 0.49 + k * 0.23, q + 0.3, HV - 0.12, [0x3a7a4a, 0x9a5a26, 0xe0d098, 0x8a2a2a, 0xd0e0e0][(k * 3 + q * 10 | 0) % 5]); }
     for (let u = B0 + 1.5; u < B1; u += 2.6) { box(r, u, 1.15, 6.2, u + 0.5, 1.5, 6.35, STEEL); for (let q = 0; q < 4; q++) box(r, u + 0.05 + q * 0.12, 1.36, 6.1, u + 0.09 + q * 0.12, 1.54, 6.2, K); }
     for (const [u, k] of [[21.8, 5], [25, 2], [29, 3]]) actor(r, u, 0, 7.2, u + 0.3, 0, k, { arms: k % 2 ? 3 : 0 });
-    picture(r, canvas(768, 160, g => { g.fillStyle = "#17191a"; g.fillRect(0, 0, 768, 160); g.fillStyle = "#f4f1e8"; g.font = font(42); g.fillText("BIERE 4.-   VIN 4.-   SIROP 1.-   EAU GRATUITE", 20, 66, 728); g.fillStyle = "#f2c418"; g.fillText("BOUCHONS D'OREILLES AU BAR", 20, 128, 728); }), 25.6, 3.0, HV - 0.05, 6, 1.25, "N");
+    picture(r, menuRez(), 25.6, 3.2, HV - 0.09, 6.6, 1.39, "N");
     for (const u of [32.3, 33.7]) { box(r, u, 0, HV - 0.08, u + 0.95, 2.05, HV - 0.02, 0x9c2a22); picture(r, text("WC", "#141418", "#f4f1e8", 128, 128, 80), u + 0.47, 1.6, HV - 0.1, 0.3, 0.3, "N"); }
     for (const u of [21.5, 26, 30.5]) { tube(r, [u, 1.02, 4.9], [u, 1.07, 4.9], 0.32, WOOD, 12); tube(r, [u, 0, 4.9], [u, 1.02, 4.9], 0.05, K, 6); solid(u - 0.22, 4.68, u + 0.22, 5.12, 0, 1.1); }
     // sound desk at the back
@@ -485,7 +457,7 @@ export function makeUsine(G) {
     for (const s of [-1, 1]) wall(r, "v", S + 1.2, s < 0 ? -HV : hw + 0.12, s < 0 ? -hw - 0.12 : HV, 0, T, INK);
     for (let k = 0; k < 5; k++) box(r, S + 0.1, 0, -hw - 1.5 + k * 0.3, S + 1.1, (k + 1) * h / 5, -hw - 1.2 + k * 0.3, STEEL); floor(S + 0.1, -hw - 1.5, S + 1.1, -hw, (u, v) => clamp((v + hw + 1.5) / 1.4, 0, 1) * h);   // steps up, house right
     const top = h + STAGE.clear;
-    picture(r, canvas(512, 384, g => { g.fillStyle = "#e8e4da"; g.fillRect(0, 0, 512, 384); g.fillStyle = "#141418"; g.font = font(190); g.textAlign = "center"; g.fillText("LE REZ", 256, 230, 470); g.font = font(44); g.fillText("USINE · GENEVE", 256, 310); }), U1 - 0.25, h + 1.9, 0, 4, 3, "E");      // the 4 x 3 m roller screen
+    picture(r, canvas(512, 256, g => { const H = (x, y, q, c) => { const a = g.createRadialGradient(x, y, 4, x, y, q); a.addColorStop(0, c); a.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = a; g.fillRect(0, 0, 512, 256); }; g.fillStyle = "#1a0f0c"; g.fillRect(0, 0, 512, 256); H(256, 110, 250, "rgba(214,112,32,.95)"); for (const x of [90, 200, 312, 422]) H(x, 28, 80, "rgba(255,206,110,.95)"); }), U1 - 0.25, h + 2.0, 0, STAGE.w - 0.3, 3.9, "E", { glow: 1 });      // no sign: the back lights in the haze
     for (const d of [0.9, 1.5, 2.9, 3.55, 5.0, 6.6]) {      // the grid, at the depths of the light plot
       const u = U1 - d; for (const [a, b] of [[0, 0], [0.24, 0], [0, 0.24], [0.24, 0.24]]) tube(r, [u + a, top + b, -3.6], [u + a, top + b, 3.6], 0.025, 0x9aa0a6, 5, false);
       for (let v = -3.6; v < 3.6; v += 0.5) tube(r, [u, top, v], [u + 0.24, top + 0.24, v + 0.25], 0.014, 0x9aa0a6, 4, false);
@@ -505,7 +477,7 @@ export function makeUsine(G) {
     for (let k = 0; k < 14; k++) { const u = rnd(33.5, 36), v = rnd(-3.2, 3.2), q = rnd(2.7, 3.6); tube(r, [u, q + 0.1, v], [u, T, v], 0.008, K, 4, false); bulbs.push([u, q, v]); }
     const bg = vox(bulbs.map(([u, q, v]) => [-u - 0.05, q - 0.07, v - 0.05, -u + 0.05, q + 0.07, v + 0.05, 0xffe0a0])); geos.push(bg); const bm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }); mats.push(bm); r.group.add(new THREE.Mesh(bg, bm));
     box(r, U0 + 0.15, 0, 1.6, U0 + 0.9, 2.3, 5.0, 0x1c1a20, true); for (let k = 0; k < 3; k++) { const v = 2.2 + k * 1.1; box(r, U0 + 0.2, 2.3, v - 0.4, U0 + 0.85, 3.3, v + 0.4, INK); tube(r, [U0 + 0.85, 2.72, v], [U0 + 0.88, 2.72, v], 0.3, 0x8a9a5a, 12); tube(r, [U0 + 0.85, 3.12, v], [U0 + 0.88, 3.12, v], 0.12, 0x8a9a5a, 10); }
-    picture(r, tags(1024, 300, 28), 27, 1.9, -HV + 0.07, 10, 2.9, "S", { clear: 1 });
+    picture(r, paint(2048, 560, { black: 1, say: 2 }), 27, 1.6, -HV + 0.075, 11.4, 3.1, "S"); picture(r, paint(1024, 560, { black: 1 }), 18.64, 1.6, -0.6, 5.6, 3.1, "W");
     crowd(r, G.touch ? 28 : 64, [27, -5.6, BU - 0.4, 5.2, 0], [42, 0], { bpm: 172, jump: 0.2, aisle: 1.6 }); crowd(r, 9, [20.6, 5.2, 30.8, 5.6, 0], [26, 9], { arms: 3, bpm: 50, jump: 0.02 });
     rez.stage = [lamp(r, S + 0.6, 4.3, -3.4, 8.5, 0xffb040, 5), lamp(r, S + 0.6, 4.3, 3.4, 8.5, 0xff5a2a, 5), lamp(r, U1 - 1.2, 4.2, 0, 7, 0x4a8aff, 3.4)]; rez.wash = lamp(r, 33.5, 4.4, 0, 9.5, 0xff7a3a, 2.4);
     lamp(r, 23, 2.8, 7.2, 6.5, 0xffc070, 2.2); lamp(r, 28.5, 2.8, 7.2, 6.5, 0xffc070, 2.2); lamp(r, 23, 4.5, -2, 9, 0xa87a8a, 1.5); lamp(r, 16.5, 3.1, -5.8, 5, 0xffd8a0, 1.2); lamp(r, 28.5, 4.5, -4, 9, 0xb06070, 1.4);
@@ -523,8 +495,8 @@ export function makeUsine(G) {
   // ------------------------------------------------------------ outside: the stone arch on the place, the red door on the river side
   const front = new THREE.Group(); scene.add(front);
   const DOORS = [
-    { id: "place", n: [1, 0], uv: [0, 0], in: [1.7, 0], face: Math.PI / 2, title: "L'USINE", sub: "PLACE DES VOLONTAIRES 4 · ARMES AU VESTIAIRE" },
-    { id: "rez", n: [0, -1], uv: [16.5, -HV], in: [16.5, -7.1], face: Math.PI, title: "LE REZ", sub: "SALLE DE CONCERT · ARMES AU VESTIAIRE" },
+    { id: "place", n: [1, 0], uv: [0, 0], in: [1.7, 0], face: Math.PI / 2, say: "POUSSEZ LA PORTE" },
+    { id: "rez", n: [0, -1], uv: [16.5, -HV], in: [16.5, -7.1], face: Math.PI, say: "POUSSEZ LA PORTE" },
   ];
   for (const D of DOORS) {
     // walk out along the façade's normal: the drawn wall, then the first spot you can stand on
@@ -541,8 +513,6 @@ export function makeUsine(G) {
       for (let k = 0; k < 6; k++) L.push([-0.92 + k * 0.33, 0.9, 0.1, -0.8 + k * 0.33, 3.2, 0.12, 0xe8c870]);
     } else L.push([-1.3, -0.5, 0, 1.3, 2.7, 0.12, 0x3a3a40], [-1.0, -0.5, 0.12, -0.03, 2.5, 0.16, RED], [0.03, -0.5, 0.12, 1.0, 2.5, 0.16, RED], [-0.2, 0.9, 0.16, -0.12, 1.5, 0.22, STEEL], [0.12, 0.9, 0.16, 0.2, 1.5, 0.22, STEEL], [-1.5, 2.7, 0, 1.5, 2.85, 0.9, 0x3a3a40]);
     const geo = vox(L); geos.push(geo); const m = new THREE.Mesh(geo, G.toon()); m.castShadow = m.receiveShadow = true; g.add(m);
-    const sg = new THREE.PlaneGeometry(D.id === "place" ? 3 : 2.4, 0.75), sm = new THREE.MeshBasicMaterial({ map: text(D.title, D.id === "place" ? "#f4f1e8" : "#f2c418", "#141418", 512, 128, 104) }); geos.push(sg); mats.push(sm);
-    const sign = new THREE.Mesh(sg, sm); sign.position.set(0, D.id === "place" ? 4.7 : 3.35, 0.35); g.add(sign);
   }
 
   // ------------------------------------------------------------ music: the Rez's punk trio, the Zoo's techno, a skank in the Makhno. In the hall you hear it through the walls
@@ -585,15 +555,15 @@ export function makeUsine(G) {
 
   // ------------------------------------------------------------ in, out, walking
   const BARS = [{ r: "makhno", box: [2.7, -0.6, 3.75, 3.7] }, { r: "zoo", box: [22, -5.95, 37.3, -4.9] }, { r: "rez", box: [20, 4.9, 31.2, 5.9] }];
-  let inside = null, y = 0, at = "", hidden = false, beerT = 0, seen = new Set(), greet = 0, lookT = 0;
+  let inside = null, y = 0, at = "", hidden = false, beerT = 0;
   function feet(u, v, from) { let best = null; for (const f of floors) if (u >= f[0] && u <= f[2] && v >= f[1] && v <= f[3]) { const h = f[4](u, v); if (h <= from + 0.42 && (best === null || h > best)) best = h; } return best; }
   function ok(x, z) { const [u, v] = UV(x, z), h = feet(u, v, y); return h !== null && h > y - 1.3 && !hits(u, v, h, R); }
   function roomAt(u, v, h) { if (inside === "rez") return "rez"; if (h > F1 - 0.3) { if (u >= 18.5) return "zoo"; if (u < 5.85 || v > 3.9) return "makhno"; } return "hall"; }
   function shell(on) { G.hideBlocks(on ? b => b === block : null); }
   function enter(D) {
     inside = D.id; root.visible = true; front.visible = false; shell(true); hall.group.visible = mk.group.visible = zoo.group.visible = inside === "place"; rez.group.visible = inside === "rez";
-    [pl.x, pl.z] = W2(...D.in); y = 0; pl.y = F0 + EYE; at = ""; seen = new Set(); G.onEnter(D.id === "place" ? Math.atan2(-CA, -SA) : Math.atan2(SA, -CA)); G.flash(0x000000, 1);
-    G.noise(0.3, 300, 90, 1, 0.5, "lowpass"); G.banner(D.title, D.sub, 3000, "rocket"); greet = 3.2; tickLights(performance.now()); G.dirty();
+    [pl.x, pl.z] = W2(...D.in); y = 0; pl.y = F0 + EYE; at = ""; G.onEnter(D.id === "place" ? Math.atan2(-CA, -SA) : Math.atan2(SA, -CA)); G.flash(0x000000, 1);
+    G.noise(0.3, 300, 90, 1, 0.5, "lowpass"); G.pop("ARMES AU VESTIAIRE", "small"); tickLights(performance.now()); G.dirty();
   }
   function leave(quiet) {
     if (!inside) return; const D = DOORS.find(d => d.id === inside);
@@ -626,7 +596,6 @@ export function makeUsine(G) {
     }
     for (const a of actors) { if (!a.r.group.visible) continue; const w = T * (a.bpm || 40) / 60 * Math.PI + a.ph; a.m.position.y = a.y + Math.abs(Math.sin(w)) * (a.jump ?? 0.012); a.m.rotation.y = a.a + Math.sin(w * 0.25) * 0.15; }
   }
-  const NAMES = { zoo: ["LE ZOO", "CLUB · MUSIQUES ELECTRONIQUES ET VJING"], makhno: ["MOLOKO / LA MAKHNO", "BAR ET CONCERTS · 1ER ETAGE"], hall: null, rez: null };
   function update(dt, now) {
     if (G.past()) { hide(); return; }
     if (hidden) { hidden = false; front.visible = !inside; }
@@ -635,14 +604,14 @@ export function makeUsine(G) {
       for (const D of DOORS) {
         const d = Math.hypot(D.x - pl.x, D.z - pl.z); if (d > 1.7) D.away = true;
         if (live && D.away && d < 0.9 && !G.busy()) { enter(D); return; }
-        if (live && d < 12 && !D.said) { D.said = true; G.pop(D.id === "place" ? "L'USINE: POUSSEZ LA PORTE" : "LE REZ: POUSSEZ LA PORTE", "small"); } if (d > 40) D.said = false;
+        if (live && d < 12 && !D.said) { D.said = true; G.pop(D.say, "small"); } if (d > 40) D.said = false;
       }
       return;
     }
     const [u, v] = UV(pl.x, pl.z), h = feet(u, v, y); if (h !== null) y = h;
     if (live) pl.y += (F0 + y + EYE - pl.y) * Math.min(1, dt * 14);
-    const r = roomAt(u, v, y); greet -= dt; beerT -= dt;
-    if (r !== at) { at = r; if (NAMES[r] && !seen.has(r) && greet < 2) { seen.add(r); G.banner(...NAMES[r], 2600, "rocket"); } }
+    const r = roomAt(u, v, y); beerT -= dt;
+    at = r;
     music(G.mode() === "play" ? r : "");
     tickLights(now); people(now, u, v); for (const f of fans) f.rotation.y = now / 700;
     if (!live) return;

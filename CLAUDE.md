@@ -532,7 +532,7 @@ in the city, in a local frame: u = metres in from the façade on the place, v = 
 floor; 1st floor `F1` = 5.3 m (`W2`/`UV` convert). While you are inside, the drawn block is taken out with `hideBlocks` (the
 wrapper in shooter.js keeps Artamis's hidden blocks too), so the Makhno's windows show the real street and daylight.
 - Rooms: `hall` (stairs, corridor), `makhno` (bar along the façade + concert room at the south end; Moloko became La Makhno in 2013,
-  closed 2023; the old MOLOKO sign is half rubbed out), `zoo` (glass roof, projections, DJ behind lit triangles), `rez` (airlock with
+  closed 2023), `zoo` (glass roof, projections, DJ behind lit triangles), `rez` (airlock with
   ticket hatch, bar, stage). Exact: the Rez stage (7.86 x 5.70 x 0.92 m, 3.5 m clearance) from the venue's technical rider;
   room positions follow usine.ch/espaces and culture-accessible.ch. Room sizes, ceilings, the stairs' form and the Makhno's
   counter / partition are estimates.
@@ -553,3 +553,7 @@ in front). It is a real mirror, except that you are an old granny in it (bun, th
   recoil and melee swings; she holds `vm`'s geometry, except the Les Paul, worn across the apron without cane or bag.
 - Looking at yourself within 4.5 m pops a line (`LINES`) with a quavering voice. Hidden in 1840. Map label MIROIR.
 - Debug: `?mode=shoot&debug` -> `__shoot.mi` (teleport(distance, side), granny, reflect, wall).
+- `web/graffiti.js` (2026-12-22, after photos on usine.ch): all paint, stickers, gig posters and menus on 2D canvases, written with pen
+  strokes (`GLYPH`), not fonts. `wall(w, h, {black, density, k, say})` = tagged wall (`black` = share painted black, clear above),
+  `menuMakhno` follows the photo of the real drinks board, `menuRez` / `menuZoo` are made up (no photo found). Tags are invented words.
+  Seb: no club names over doors or behind bands, no labels or banners saying what a room is; the only text signs left are WC and SORTIE.
