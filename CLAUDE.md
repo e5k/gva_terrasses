@@ -524,3 +524,16 @@ sta-prest + loafers; feathercut + navy gold-tipped polo + braces + cherry boots;
   score as yours), knock-back, birdie sound. `__shoot.ss.bonk(a, b)`.
 - Dancers' torso (`up`) pivots at the hips and carries head and arms (they used to lean away from them). Stacks / tower / rack are stamped into the walk grid.
   Hidden in 1840. Big map label SOUND SYSTEM. Debug `?mode=shoot&debug` -> `__shoot.ss` (people, stacks, W2, UV, pull(), beat(), smoke()).
+
+## Granny mirror at Place de Bel-Air (2026-12-22, branch granny-mirror)
+`web/granny.js` (shooter, hooks next to the sound system's): a gilt mirror (glass 1.7 x 2.3 m) in the middle of the façade on
+the south side of the square (`SPOT`, scene 1764.8/1957.8; snapped at run time to the nearest `X.blocks` edge with open ground
+in front). It is a real mirror, except that you are an old granny in it (bun, thick glasses, shawl, slippers, cane, handbag).
+- Reflection: the eye is mirrored behind the wall and `cam` looks out through the glass with an off-axis frustum fitted to
+  the glass (near plane = the glass), rendered to `rt` with `renderer` (new in view3d's gameCtx), shadow map frozen. The glass
+  shader flips u and redoes the ink outline from the target's depth. Drawn only within 28 m, in front and on screen: every
+  frame within 9 m, every 3rd beyond (half of that on touch, 384 px instead of 768).
+- The granny is visible only during that pass (the first-person weapon is hidden in it). `pose()` copies yaw, pitch, walking,
+  recoil and melee swings; she holds `vm`'s geometry, except the Les Paul, worn across the apron without cane or bag.
+- Looking at yourself within 4.5 m pops a line (`LINES`) with a quavering voice. Hidden in 1840. Map label MIROIR.
+- Debug: `?mode=shoot&debug` -> `__shoot.mi` (teleport(distance, side), granny, reflect, wall).

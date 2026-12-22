@@ -1002,7 +1002,7 @@ export async function create(container, opts) {
       for (const b of [origin, me]) { if (fn) { b.wasVisible = b.g.visible; b.g.visible = false; } else if (b.wasVisible) b.g.visible = true; }
     },
     gameCtx: () => ({
-      THREE, scene, camera, controls, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
+      THREE, scene, camera, controls, renderer, canvas: renderer.domElement, meta, groundAt, sunInfo: () => sunInfo,
       sky, clock: () => ({ date: st.date, minute: st.minute }),   // night sky + HUD date/time (stargazing)
       dirty() { layersDirty = true; },
       info: () => renderer.info.render, pixelRatio: () => renderer.getPixelRatio(), cpu: () => cpu,
