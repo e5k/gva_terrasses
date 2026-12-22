@@ -1,6 +1,7 @@
 import * as E from "./engine.js";
 import * as BZ from "./bise.js";
 import * as CL from "./clouds.js";
+import { split } from "./cloudshadow.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -496,7 +497,15 @@ function feed3d() {
   if (!V3 || !SUN) return;
   const w = weatherAt(S.dep);
   V3.setWind(w.ws, w.wd, w.gust);
+  // simulated cloud shadows: as much ground shaded as the chance of sun leaves out; no forecast, no clouds
+  const k = Math.min(1439, Math.round(S.dep)), c = CH && split(CH[k], WX[Math.floor(k / 60)].high, CL.HIGH_OPACITY);
+  if (c || WXSTATE !== "wait") V3.setClouds(c && { ...c, ws: w.ws, wd: w.wd });   // keep the old ones while a new date loads
+  V3.showClouds(CLOUDS3D);
+  const b = $("clouds3d");
+  b.hidden = !c; b.classList.toggle("on", CLOUDS3D); b.setAttribute("aria-pressed", CLOUDS3D);
+  if (c) b.textContent = `Nuages ${Math.round(c.cover * 100)} %`;
 }
+let CLOUDS3D = localStorage.getItem("clouds3d") !== "0";
 // ------------------------------------------------------------------ controls
 function bind() {
   const now = E.nowLocal();
@@ -785,6 +794,10 @@ function bind3d() {
     sc.addEventListener("pointermove", e => { if (on) { e.preventDefault(); move(e); } });
     for (const t of ["pointerup", "pointercancel"]) sc.addEventListener(t, () => { if (on) { on = false; routeTimes(); } });
   }
+
+  $("clouds3d").addEventListener("click", () => {
+    CLOUDS3D = !CLOUDS3D; localStorage.setItem("clouds3d", CLOUDS3D ? "1" : "0"); feed3d();
+  });
 
   modelLabel();
   // Père Noël mini-game (santa.js): button in December only, ?mode=santa opens it any day

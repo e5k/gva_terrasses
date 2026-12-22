@@ -9,6 +9,7 @@ import { LineMaterial } from "./vendor/three/lines/LineMaterial.js";
 import * as E from "./engine.js";
 import { createSky, createSkyline, SKY_D, lower } from "./sky3d.js";
 import { createJet } from "./jet3d.js";
+import { createCloudShadow } from "./cloudshadow.js";
 import { buildCathedral, isCathedral } from "./cathedral.js";
 import { buildRhinoHorn, buildRhinoTag } from "./rhino.js";
 import { buildSkatepark } from "./skatepark.js";
@@ -820,9 +821,11 @@ export async function create(container, opts) {
   // Laplacian of 1/depth jumps (silhouettes, roof steps and ridges; zero on any plane, so ground stays clean), with a
   // slight hand-drawn wobble. Overlays (markers, tags, ghost routes: anything drawn without depth test) go on
   // layer 1 and are drawn afterwards, on top of the ink.
-  let layersDirty = true;
+  let layersDirty = true, game = null;
   const OVER = 1;
+  const clouds = createCloudShadow(THREE, { camera, ground: GL });   // drifting cloud shadows, off in the games
   function assignLayers() {
+    if (!game) scene.traverse(o => clouds.patch(o.material));
     scene.traverse(o => { const m = o.material; if (m && !Array.isArray(m)) m.depthTest === false ? o.layers.set(OVER) : o.layers.set(0); });
     layersDirty = false;
   }
@@ -873,7 +876,7 @@ export async function create(container, opts) {
   }
 
   // ---------------------------------------------------------------- loop
-  let raf = 0, active = false, last = 0, game = null;
+  let raf = 0, active = false, last = 0;
   const S_DOT = 0.022, S_SEL = 0.05, S_TAG = [0.085, 0.03];
   const anchor = new THREE.Vector3();
   const cpu = { all: 0, render: 0 };
@@ -942,6 +945,7 @@ export async function create(container, opts) {
       stalkCol.set([SEL_COL.r, SEL_COL.g, SEL_COL.b, SEL_COL.r, SEL_COL.g, SEL_COL.b], st.sel * 6);
       stalkGeo.attributes.position.needsUpdate = stalkGeo.attributes.color.needsUpdate = true;
     }
+    clouds.frame(now, ld, !!game);
     jet?.frame(now, sunInfo.el, renderer.domElement.height);
     const c1 = performance.now();
     render();
@@ -971,6 +975,8 @@ export async function create(container, opts) {
     setFilter(ok, thr) { st.ok = ok; st.thr = thr; for (const x of T) x.state = ""; colourTerraces(); },
     // wind for the Jet d'eau: km/h at 10 m, direction it comes from (°), gust km/h; on = false stops the jet
     setWind(ws, wd, gust, on = true) { jet?.setWind(ws, wd, gust); jet?.setOn(on); },
+    // simulated cloud shadows: { cover, veil, ws, wd } (cloudshadow.js) or null; showClouds(false) hides them
+    setClouds: c => clouds.set(c), showClouds: on => clouds.enable(on), clouds,
     jet,
     select(i) { st.sel = i; },
     setRoute,
@@ -983,7 +989,7 @@ export async function create(container, opts) {
       active = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
       window.removeEventListener("keydown", onKeyDown); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", clearKeys);
       scene.traverse(o => { o.geometry?.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { x.map?.dispose(); x.dispose(); }); });
-      lite.forest?.dispose(); rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+      lite.forest?.dispose(); clouds.dispose(); rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     },
     setOrigin(lon, lat) { place(origin, lon, lat); },
     setMe(lon, lat) { place(me, lon, lat); },

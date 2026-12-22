@@ -535,3 +535,15 @@ Cointrin (SMN `sre000z0`, minutes in the last 10; fades out over 1 h, ignored wi
   shadow-only `cont`. The "Soleil restant" filter stays shadow-only (else an overcast day empties the list); a separate slider
   "Chance de soleil a l'arrivee" filters on clouds. Map / 3D colours stay sun / shade.
 - No forecast for the date (> ~16 days ahead, offline): shadows only, the header says so, the slider has no effect.
+
+## Cloud shadows on the 3D city (2026-12-22, branch cloud-shadows)
+`web/cloudshadow.js`: made-up clouds whose shadows drift over the normal 3D view (both styles), never in the games (`setGame` turns
+them off). From the forecast come only the shaded share of the ground (1 - chance of sun, split into patches and an even veil for
+high cloud), and the wind (10 m wind x1.8, run 12x faster than real time, at least 1.5 m/s). Not the position of real clouds; the
+terrace dots and sun times do not use it.
+- Field = two samples of one tileable, rank-equalised noise texture at different scales and speeds; `thresholdFor(cover)` solves
+  the threshold so that the mean shade equals the cover (`node tests/test_cloudshadow.mjs`, within 4 points).
+- `patch(material)` (called from view3d `assignLayers`) wraps every MeshToonMaterial's onBeforeCompile and dims only the
+  directional light (20 % kept under a cloud), so building shade stays right; new lit materials must be MeshToon to get clouds.
+- HUD chip "Nuages 45 %" shows the shaded share and hides / shows them (localStorage `clouds3d`); hidden without a forecast.
+  Still with prefers-reduced-motion.
