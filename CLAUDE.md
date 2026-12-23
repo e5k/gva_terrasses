@@ -527,8 +527,10 @@ sta-prest + loafers; feathercut + navy gold-tipped polo + braces + cherry boots;
 
 ## Clouds: chance of sun (2026-12-22, branch cloud-chance)
 `web/clouds.js` (no DOM, `node tests/test_clouds.mjs`): chance that clouds let the sun through, per minute, from Open-Meteo's
-hourly low / mid / high cloud: (1-low)(1-mid)(1-0.4 high), so stratus = 0 and cirrus alone = 60 %. An estimate from one
-forecast, not a calibrated probability, and one value for the whole city. Around now it is blended with the sunshine measured at
+hourly low / mid / high cloud: (1-low)(1-0.7 mid)(1-0.2 high), so stratus = 0 and cirrus alone = 80 %. One value for the
+whole city. Opacities set on the sunshine measured at Cointrin, 23 Sept - 22 Dec 2026 (572 h): 34 % vs 34 % measured, r 0.84;
+Open-Meteo's own sunshine_duration is far too sunny there (54 %, r 0.68). `node tools/check_clouds.mjs` redoes the check
+(needs both hosts; Open-Meteo's shared-address limits are often hit from the cloud container, best right after the hour). Around now it is blended with the sunshine measured at
 Cointrin (SMN `sre000z0`, minutes in the last 10; fades out over 1 h, ignored with the sun below 8 degrees).
 - app.js: `chance()` fills CH / CHSUM; each mode gets `chance` (at arrival, or when the sun comes back) and `exp` (expected
   minutes = sum of the chance over the unbroken sun after arrival). "Plus de soleil" and the best mode rank on `exp`, then on

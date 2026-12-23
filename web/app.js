@@ -262,8 +262,9 @@ function cloudStrip(from = 360, to = 1320) {
 }
 const daysAhead = () => Math.round((Date.parse(S.date) - Date.parse(E.nowLocal().date)) / 864e5);
 function cloudText(m, el) {
-  if (!CH) return WXSTATE !== "none" ? "" : ` · ${daysAhead() > 14 ? "pas de prévision de nuages si loin" : "prévision de nuages indisponible"} (ombres seules)`;
-  return ` · nébulosité ${Math.round(CLOUD[Math.floor(m / 60)])} %` + (el > 0 ? ` · chance de soleil <b>${pc(CH[m])}</b>` : "") +
+  if (!CH) return WXSTATE === "wait" ? "" : ` · ${daysAhead() > 14 ? "pas de prévision de nuages si loin" : "prévision de nuages indisponible"} (ombres seules)`;
+  const cc = CLOUD[Math.floor(m / 60)];
+  return (cc == null ? "" : ` · nébulosité ${Math.round(cc)} %`) + (el > 0 ? ` · chance de soleil <b>${pc(CH[m])}</b>` : "") +
     (daysAhead() > 5 ? " (à plus de 5 jours, simple tendance)" : "");
 }
 
@@ -591,7 +592,7 @@ function bind() {
     "étoiles " + L("https://github.com/ofrohn/d3-celestial", "Yale BSC via d3-celestial"),
     "lune et planètes " + L("https://github.com/cosinekitty/astronomy", "Astronomy Engine"),
   ].filter(Boolean);
-  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : en hiver (20 nov.–9 avril), le soleil qui ne passe qu'entre les branches des feuillus est indiqué « ${BRANCHES} » (barre plus pâle) ; parasols et stores non pris en compte. La chance de soleil est une estimation tirée de la nébulosité prévue, la même pour toute la ville.`;
+  $("credits").innerHTML = `<b>Données</b> · ${srcs.join(" · ")}<br>Généré le ${esc(D.meta.created)}. Prototype : en hiver (20 nov.–9 avril), le soleil qui ne passe qu'entre les branches des feuillus est indiqué « ${BRANCHES} » (barre plus pâle) ; parasols et stores non pris en compte. La chance de soleil est une estimation tirée de la nébulosité prévue (réglée sur l'ensoleillement mesuré à Cointrin à l'automne 2026), la même pour toute la ville.`;
   await onDate();
   bind3d();
   setInterval(fetchSMN, 10 * 60e3);   // MeteoSwiss updates every 10 minutes

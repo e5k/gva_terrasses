@@ -22,6 +22,6 @@ for (const c of [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1]) {
   assert.ok(Math.abs(m - c) < 0.04, `cover ${c} -> ${m}`);
 }
 assert.deepEqual(C.split(1, 0), { cover: 0, veil: 1 });
-const s = C.split(0.6, 100); assert.ok(Math.abs(s.cover) < 1e-9 && Math.abs(s.veil - 0.6) < 1e-9);   // cirrus only: even veil
+const s = C.split(0.8, 100); assert.ok(Math.abs(s.cover) < 1e-9 && Math.abs(s.veil - 0.8) < 1e-9);   // cirrus only: even veil
 assert.equal(C.split(0, 0).cover, 1);
 console.log("cloud shadows ok");

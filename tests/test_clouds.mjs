@@ -6,8 +6,8 @@ import { hourly, parseSMN } from "../web/bise.js";
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 near(C.clearChance({ cloud: 0, low: 0, mid: 0, high: 0 }), 1);
 near(C.clearChance({ cloud: 100, low: 100, mid: 0, high: 0 }), 0);        // stratus
-near(C.clearChance({ cloud: 100, low: 0, mid: 0, high: 100 }), 0.6);      // cirrus only
-near(C.clearChance({ cloud: 75, low: 50, mid: 50, high: 0 }), 0.25);
+near(C.clearChance({ cloud: 100, low: 0, mid: 0, high: 100 }), 0.8);      // cirrus only
+near(C.clearChance({ cloud: 75, low: 50, mid: 50, high: 0 }), 0.325);
 near(C.clearChance({ cloud: 30 }), 0.7);                                  // no layers: total cover
 assert.equal(C.clearChance({ cloud: null }), null);
 
@@ -16,6 +16,7 @@ const p = C.chanceTable(day(h => (h < 12 ? 100 : 0)));
 near(p[11 * 60], 0); near(p[11 * 60 + 30], 0.5); near(p[12 * 60], 1); near(p[1439], 1);
 assert.equal(C.chanceTable(null), null);
 assert.equal(C.chanceTable(day(h => (h === 5 ? null : 0))), null);
+near(C.chanceTable(day(h => (h >= 20 ? null : 40)))[1439], 0.6);           // last forecast day: evening missing
 
 const n = C.chanceTable(day(() => 100), { minute: 600, sun: 1 });
 near(n[600], 1); near(n[630], 0.5); near(n[660], 0); near(n[900], 0);

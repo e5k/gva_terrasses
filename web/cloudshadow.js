@@ -54,7 +54,7 @@ export function thresholdFor(cover) {
 }
 
 /** Split the chance of sun (0..1, clouds.js) into patchy cloud shade and an even veil from high cloud (%). */
-export function split(chance, high = 0, highOpacity = 0.4) {
+export function split(chance, high = 0, highOpacity = 0.2) {
   const veil = 1 - highOpacity * Math.max(0, Math.min(100, high || 0)) / 100;
   return { cover: Math.max(0, Math.min(1, 1 - chance / veil)), veil };
 }

@@ -2,17 +2,19 @@
 // No DOM here (tested in Node, see tests/test_clouds.mjs).
 //
 // Cloud cover is the share of the sky hidden by cloud, so 1 - cover is roughly the chance that the line of sight to the
-// sun is clear at a given moment. Layers are combined with random overlap; high cloud (cirrus) is mostly translucent.
-// This is an estimate from one forecast, not a calibrated probability.
+// sun is clear at a given moment. Layers are combined with random overlap; mid and high cloud let part of the sun through.
+// The two opacities were set on the sunshine measured at Genève-Cointrin (23 Sept - 22 Dec 2026, 572 hours with the sun
+// above 12°, same-day forecasts): mean chance 34 %, measured 34 %, r = 0.84. See tools/check_clouds.mjs. Longer
+// lead times and other seasons are not checked.
 
-export const HIGH_OPACITY = 0.4;   // share of the sun that high cloud is taken to hide
+export const MID_OPACITY = 0.7, HIGH_OPACITY = 0.2;   // share of the sun that mid / high cloud is taken to hide
 const share = x => Math.max(0, Math.min(100, x)) / 100;
 
 /** Chance of sun 0..1 from one hour of forecast {cloud, low, mid, high} in %; null without cloud data. */
 export function clearChance(h) {
   if (!h) return null;
   if (h.low != null && h.mid != null && h.high != null)
-    return (1 - share(h.low)) * (1 - share(h.mid)) * (1 - HIGH_OPACITY * share(h.high));
+    return (1 - share(h.low)) * (1 - MID_OPACITY * share(h.mid)) * (1 - HIGH_OPACITY * share(h.high));
   return h.cloud == null ? null : 1 - share(h.cloud);
 }
 
@@ -23,6 +25,7 @@ export function clearChance(h) {
  */
 export function chanceTable(hours, now = null) {
   const c = (hours || []).map(clearChance);
+  for (let k = 18; k < c.length; k++) c[k] ??= c[k - 1];   // the last forecast day stops in the evening
   if (c.length < 24 || c.some(x => x == null)) return null;
   const out = new Float32Array(1440);
   for (let m = 0; m < 1440; m++) {
