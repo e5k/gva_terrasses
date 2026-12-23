@@ -129,11 +129,11 @@ function setOrigin(lat, lon) {
 
 // ------------------------------------------------------------------ computations
 async function onDate() {
+  CLOUD = null; WX = null; WXSTATE = "wait";   // first: never pair the new date with the old forecast
   SUN = E.sunTable(D.terr, D.hz, D.meta.az_min, D.meta.az_max, S.date, D.bare);
   if (V3) V3.setDay(S.date, SUN.pct, SUN.closed);
   D.day = await dayFor(S.date);
   HOURS = D.terr.map(t => openIntervals(t.hours, S.date));
-  CLOUD = null; WX = null; WXSTATE = "wait";
   fetchCloud(S.date);
   routeTimes();
 }
