@@ -549,3 +549,39 @@ terrace dots and sun times do not use it.
   directional light (20 % kept under a cloud), so building shade stays right; new lit materials must be MeshToon to get clouds.
 - HUD chip "Nuages 45 %" shows the shaded share and hides / shows them (localStorage `clouds3d`); hidden without a forecast.
   Still with prefers-reduced-motion.
+
+## Inside L'Usine (2026-12-22, branch usine-interior)
+`web/usine.js` (shooter, hooks next to the sound system's as `US`): place des Volontaires 4 can be entered by two doors, the stone
+arch on the place ("place": hall, stairs, 1st floor) and a red door on the river side ("rez"). The rooms are at their real place
+in the city, in a local frame: u = metres in from the façade on the place, v = metres south of its middle, y above the ground
+floor; 1st floor `F1` = 5.3 m (`W2`/`UV` convert). While you are inside, the drawn block is taken out with `hideBlocks` (the
+wrapper in shooter.js keeps Artamis's hidden blocks too), so the Makhno's windows show the real street and daylight.
+- Rooms: `hall` (stairs, corridor), `makhno` (bar along the façade + concert room at the south end; Moloko became La Makhno in 2013,
+  closed 2023), `zoo` (glass roof, projections, DJ behind lit triangles), `rez` (airlock with
+  ticket hatch, bar, stage). Exact: the Rez stage (7.86 x 5.70 x 0.92 m, 3.5 m clearance) from the venue's technical rider;
+  room positions follow usine.ch/espaces and culture-accessible.ch. Room sizes, ceilings, the stairs' form and the Makhno's
+  counter / partition are estimates.
+- Walking inside is usine.js's own (`floors`, `solids`, `US.ok`, `feet`), not the shooter's grid. No villains, no weapons
+  (class `indoors`); a bar gives +30 HP every 20 s. Crowds are instanced and step aside. Own lamps per room (MeshBasicMaterial
+  patched in onBeforeCompile), WebAudio per room (Rez punk 172 BPM, Zoo techno 128, Makhno skank 92, hall = muffled Zoo).
+- `web/graffiti.js` (2026-12-22, after photos on usine.ch): all paint, stickers, gig posters and menus on 2D canvases, written with pen
+  strokes (`GLYPH`), not fonts. `wall(w, h, {black, density, k, say})` = tagged wall (`black` = share painted black, clear above),
+  `menuMakhno` follows the photo of the real drinks board, `menuRez` / `menuZoo` are made up (no photo found). Tags are invented words.
+  Seb: no club names over doors or behind bands, no labels or banners saying what a room is; the only text signs left are WC and SORTIE.
+- Hidden in 1840. Debug `?mode=shoot&debug` -> `__shoot.us`: enter('place'|'rez'), leave(), put(u, v, h), at(), step(du, dv), DOORS.
+
+## Granny mirror on the rue de Saint-Jean (2026-12-22, branch granny-mirror; moved from Bel-Air the same day)
+`web/granny.js` (shooter, hooks next to the sound system's): a gilt mirror (glass 1.7 x 2.3 m) on a south-facing façade of the
+rue de Saint-Jean (`SPOT`, scene 864.2/1821.9; snapped at run time to the nearest `X.blocks` edge with open ground in front).
+It is a real mirror, except that you are an old granny in it (bun, thick glasses, shawl, slippers, cane, handbag).
+- Reflection: the eye is mirrored behind the wall and `cam` looks out through the glass with an off-axis frustum fitted to
+  the glass (near plane = the glass), rendered to `rt` with `renderer` (new in view3d's gameCtx), shadow map frozen. The glass
+  shader flips u and redoes the ink outline from the target's depth. Only within 24 m, in front and on screen.
+- Cost: v1 redrew the whole city (2.6 M triangles, 1.5 M of them LineSegments2 outlines) and crashed Seb's Mac (never
+  reproduced headless). Now `listSkips()` leaves out every LineSegments2, the merged city meshes (`X.isCity`; a local
+  `prisms` copy of the blocks within 260 m stands in) and meshes > 150 m away; no MSAA; 30 Hz at most, halved whenever
+  the game averages > 40 ms a frame; an exception turns the glass grey instead of stopping the game.
+- The granny is visible only during that pass (the first-person weapon is hidden in it). `pose()` copies yaw, pitch, walking,
+  recoil and melee swings; she holds `vm`'s geometry, except the Les Paul, worn across the apron without cane or bag.
+- Looking at yourself within 4.5 m pops a line (`LINES`) with a quavering voice. Hidden in 1840. Map label MIROIR.
+- Debug: `?mode=shoot&debug` -> `__shoot.mi` (teleport(distance, side), granny, reflect, wall, skips(), pace()).
